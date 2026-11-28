@@ -22,6 +22,8 @@
   <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
   <symbol id="i-chip" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></symbol>
   <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-13M9 7V4h6v3"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3 2 20h20zM12 10v4M12 17v.5"/></symbol>
   <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></symbol>
 </svg>
 
@@ -103,6 +105,7 @@
             </div>
             <div class="instActions">
               <button class="btn icon ghost" id="iFolder" title="เปิดโฟลเดอร์"><svg><use href="#i-folder"/></svg></button>
+              <button class="btn stop hide" id="iStop" title="หยุด"><svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></svg><span>หยุด</span></button>
               <button class="btn play" id="iPlay"><svg><use href="#i-play"/></svg><span>เล่น</span></button>
             </div>
           </div>
@@ -127,8 +130,9 @@
             <div class="seg" id="contentKinds"></div>
             <span class="muted small" id="contentCount"></span>
           </div>
+          <div class="modIssues hide" id="modIssues"></div>
           <div class="table" id="contentList"></div>
-          <p class="muted small note"><svg><use href="#i-lock"/></svg>ไฟล์ใน instance นี้จัดการโดยแอดมิน มอดที่เพิ่มเองจะถูกลบตอนอัปเดต</p>
+          <p class="muted small note"><svg><use href="#i-lock"/></svg>มอดเก็บแบบเข้ารหัสในเครื่อง · ปิดใช้งานหรือลบมอดได้เฉพาะในเครื่องคุณ · มอดที่เพิ่มเองจะถูกลบตอนอัปเดต</p>
         </div>
         <div class="tabBody hide" id="t-logs">
           <div class="logBar">

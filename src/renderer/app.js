@@ -212,6 +212,7 @@ async function openInstance(id) {
   renderInstanceHead(i);
   setTab(S.tab);
   nexia.gameLogStart(id);
+  S.local = null; loadLocal(id);
   try { const m = await nexia.manifest(id); if (S.current === id) { S.manifest = m; renderContent(); renderInfo(i); } } catch (e) { toast(clean(e), true); }
 }
 function renderInstanceHead(i) {
@@ -236,7 +237,8 @@ function renderInfo(i) {
 function renderPlayBtn() {
   const i = find(S.current); if (!i) return;
   const b = $('iPlay'); const busy = S.running.has(i.id);
-  if (S.playing === i.id && !busy) { b.disabled = false; b.className = 'btn play live'; b.querySelector('span').textContent = 'ปิดเกม'; return; }
+  renderStop(i.id);
+  if (S.playing === i.id && !busy) { b.disabled = true; b.className = 'btn play live'; b.querySelector('span').textContent = 'กำลังเล่นอยู่'; return; }
   b.disabled = busy; b.className = 'btn play' + (busy ? ' busy' : '');
   b.querySelector('span').innerHTML = busy ? 'กำลังเตรียม...' : !i.installed ? 'ติดตั้ง & เล่น' : i.needsUpdate ? 'เล่น <span class="upd">UPDATE</span>' : 'เล่น';
 }
@@ -252,16 +254,26 @@ function renderProgress() {
   $('iPBar').parentElement.classList.toggle('indet', !det && S.running.has(S.current));
   $('iPBar').style.width = det ? Math.round(p.percent * 100) + '%' : p.stage === 'error' ? '0' : '';
 }
-$('iPlay').onclick = () => {
-  if (!S.current) return;
-  if (S.playing === S.current) { if (confirmKill()) nexia.kill(S.current); return; }
-  play(S.current);
-};
-let killArm = 0;
-function confirmKill() { // กดสองครั้งภายใน 3 วิ เพื่อปิดเกม (กันกดพลาด)
-  if (Date.now() - killArm < 3000) { killArm = 0; return true; }
-  killArm = Date.now(); toast('กด “ปิดเกม” อีกครั้งเพื่อบังคับปิด Minecraft'); return false;
+$('iPlay').onclick = () => { if (S.current && S.playing !== S.current) play(S.current); };
+// ปุ่มหยุด: ตอนกำลังเตรียม = ยกเลิก, ตอนเล่น = ปิดเกม (กด 2 ครั้งเพื่อยืนยัน)
+let stopArm = 0;
+function renderStop(id) {
+  const st = $('iStop'), on = S.running.has(id) || S.playing === id;
+  st.classList.toggle('hide', !on);
+  if (!on) { stopArm = 0; st.classList.remove('armed'); }
+  st.querySelector('span').textContent = st.classList.contains('armed') ? 'ยืนยัน?' : S.playing === id && !S.running.has(id) ? 'ปิดเกม' : 'ยกเลิก';
 }
+$('iStop').onclick = async () => {
+  const id = S.current; if (!id) return;
+  const st = $('iStop');
+  if (Date.now() - stopArm > 3000) {
+    stopArm = Date.now(); st.classList.add('armed'); renderStop(id);
+    setTimeout(() => { if (Date.now() - stopArm >= 3000) { st.classList.remove('armed'); renderStop(id); } }, 3050);
+    return;
+  }
+  stopArm = 0; st.classList.remove('armed'); st.disabled = true;
+  try { await nexia.kill(id); } finally { st.disabled = false; renderStop(id); }
+};
 $('iFolder').onclick = () => S.current && nexia.open(S.current);
 
 document.querySelectorAll('.tab').forEach((t) => (t.onclick = () => setTab(t.dataset.tab)));
@@ -277,22 +289,73 @@ function setTab(tab) {
 // content
 const KINDS = [['all', 'ทั้งหมด'], ['mods/', 'มอด'], ['config/', 'Config'], ['resourcepacks/', 'Resource'], ['shaderpacks/', 'Shader']];
 const kindOf = (p) => (p.startsWith('mods/') ? 'มอด' : p.startsWith('config/') ? 'Config' : p.startsWith('resourcepacks/') ? 'Resource Pack' : p.startsWith('shaderpacks/') ? 'Shader' : 'ไฟล์');
+S.local = null;
+async function loadLocal(id) { try { const l = await nexia.modsLocal(id); if (S.current === id) { S.local = l; renderContent(); } } catch {} }
+function modIssues() {
+  if (!S.manifest || !S.local) return [];
+  const off = new Set(S.local.disabled), by = new Map();
+  for (const f of S.manifest.files) {
+    if (!f.path.startsWith('mods/') || off.has(f.path)) continue;
+    for (const mid of S.local.info[f.path]?.ids || []) { if (!by.has(mid)) by.set(mid, []); by.get(mid).push(f.path); }
+  }
+  const mc = find(S.current)?.mc_version || '';
+  const out = [...by].filter(([, l]) => l.length > 1).map(([mid, l]) => ({ type: 'dup', mid, files: l }));
+  for (const f of S.manifest.files) {
+    if (!f.path.startsWith('mods/') || off.has(f.path)) continue;
+    const m = f.path.split('/').pop().match(/(?:\+|[-_]mc|mc)(1\.\d{1,2}(?:\.\d{1,2})?)(?!\d)/i);
+    if (m && mc && m[1] !== mc && !mc.startsWith(m[1] + '.')) out.push({ type: 'ver', ver: m[1], files: [f.path] });
+  }
+  return out;
+}
 function renderContent() {
   const list = $('contentList');
   $('contentKinds').innerHTML = KINDS.map(([k, l]) => `<button data-kind="${k}" class="${S.kind === k ? 'on' : ''}">${l}</button>`).join('');
   if (!S.manifest) { list.innerHTML = '<div class="trow"><span></span><span class="muted">กำลังโหลด...</span></div>'; return; }
+  const off = new Set(S.local?.disabled || []);
+  const locked = S.running.has(S.current) || S.playing === S.current;
+  // ปัญหามอด
+  const iss = modIssues(), box = $('modIssues');
+  box.classList.toggle('hide', !iss.length);
+  box.innerHTML = iss.length ? `<div class="miHead"><svg><use href="#i-alert"/></svg><b>พบปัญหามอด ${iss.length} รายการ</b><span class="muted small">เกมอาจแครช — ปิดอันที่ไม่ใช้ได้เลย</span></div>` + iss.map((x) =>
+    `<div class="miRow"><span class="pill bad">${x.type === 'dup' ? 'ซ้ำ: ' + esc(x.mid) : 'ผิดเวอร์ชัน ' + esc(x.ver)}</span><div class="miFiles">${x.files.map((p) =>
+      `<span class="miFile">${esc(p.split('/').pop())}<button class="btn sm ghost" data-off="${esc(p)}" ${locked ? 'disabled' : ''}>ปิด</button></span>`).join('')}</div></div>`).join('') : '';
   const q = $('contentSearch').value.trim().toLowerCase();
   const files = S.manifest.files.filter((f) => (S.kind === 'all' || f.path.startsWith(S.kind)) && (!q || f.path.toLowerCase().includes(q)));
-  $('contentCount').textContent = `${files.length} ไฟล์`;
-  list.innerHTML = '<div class="trow head"><span></span><span>ชื่อ</span><span>ประเภท</span><span style="text-align:right">ขนาด</span></div>' +
+  const nOff = S.manifest.files.filter((f) => off.has(f.path)).length;
+  $('contentCount').textContent = `${files.length} ไฟล์` + (nOff ? ` · ปิดไว้ ${nOff}` : '');
+  const bad = new Set(iss.flatMap((x) => x.files));
+  list.innerHTML = '<div class="trow head mods"><span></span><span>ชื่อ</span><span>ประเภท</span><span style="text-align:right">ขนาด</span><span></span></div>' +
     (files.map((f) => {
       const name = f.path.split('/').pop();
       const mod = f.path.startsWith('mods/');
-      return `<div class="trow"><div class="fico"><svg><use href="#${mod ? 'i-box' : 'i-file'}"/></svg></div>
-        <div style="min-width:0"><div class="fname">${esc(mod ? name.replace(/\.jar$/i, '') : name)}</div><div class="fpath">${esc(f.path)}</div></div>
-        <span><span class="pill">${kindOf(f.path)}</span></span><span class="fsize">${fmtSize(f.size)}</span></div>`;
+      const disabled = off.has(f.path);
+      const nice = S.local?.info[f.path]?.name;
+      const ctl = mod ? `<div class="mctl">
+          <label class="sw" title="${disabled ? 'เปิดใช้งาน' : 'ปิดใช้งาน'}"><input type="checkbox" data-tog="${esc(f.path)}" ${disabled ? '' : 'checked'} ${locked ? 'disabled' : ''}><i></i></label>
+          <button class="btn icon ghost sm del" data-del="${esc(f.path)}" title="ลบออกจากเครื่อง" ${locked ? 'disabled' : ''}><svg><use href="#i-trash"/></svg></button></div>` : '<span></span>';
+      return `<div class="trow mods ${disabled ? 'off' : ''} ${bad.has(f.path) ? 'warn' : ''}"><div class="fico"><svg><use href="#${mod ? 'i-box' : 'i-file'}"/></svg></div>
+        <div style="min-width:0"><div class="fname">${esc(nice || (mod ? name.replace(/\.jar$/i, '') : name))}${disabled ? ' <span class="pill">ปิดอยู่</span>' : ''}</div><div class="fpath">${esc(f.path)}</div></div>
+        <span><span class="pill">${kindOf(f.path)}</span></span><span class="fsize">${fmtSize(f.size)}</span>${ctl}</div>`;
     }).join('') || '<div class="trow"><span></span><span class="muted">ไม่มีไฟล์</span></div>');
 }
+async function modAction(fn, okMsg) {
+  try { await fn(); toast(okMsg); } catch (e) { toast(clean(e), true); }
+  await loadLocal(S.current);
+}
+$('t-content').addEventListener('change', (e) => {
+  const t = e.target.closest('[data-tog]'); if (!t) return;
+  const rel = t.dataset.tog, on = t.checked;
+  modAction(() => nexia.toggleMod(S.current, rel, on), `${on ? 'เปิด' : 'ปิด'}ใช้งาน ${rel.split('/').pop()} แล้ว`);
+});
+let delArm = null;
+$('t-content').addEventListener('click', (e) => {
+  const o = e.target.closest('[data-off]');
+  if (o) return modAction(() => nexia.toggleMod(S.current, o.dataset.off, false), 'ปิดใช้งาน ' + o.dataset.off.split('/').pop() + ' แล้ว');
+  const d = e.target.closest('[data-del]'); if (!d) return;
+  if (delArm !== d.dataset.del) { delArm = d.dataset.del; d.classList.add('armed'); toast('กดถังขยะอีกครั้งเพื่อลบ ' + delArm.split('/').pop() + ' ออกจากเครื่อง'); setTimeout(() => { if (delArm === d.dataset.del) { delArm = null; d.classList.remove('armed'); } }, 3000); return; }
+  const rel = delArm; delArm = null;
+  modAction(() => nexia.deleteMod(S.current, rel), 'ลบ ' + rel.split('/').pop() + ' แล้ว (เปิดใช้งานอีกครั้ง = โหลดกลับมา)');
+});
 $('contentSearch').oninput = renderContent;
 $('contentKinds').onclick = (e) => { const b = e.target.closest('[data-kind]'); if (b) { S.kind = b.dataset.kind; renderContent(); } };
 
@@ -365,11 +428,13 @@ async function play(id) {
     S.progress[id] = { stage: 'done', text: 'เปิดเกมแล้ว — หน้าต่าง Minecraft จะขึ้นมาเมื่อโหลดมอดเสร็จ', percent: 1 };
     toast('✓ กำลังเปิด ' + (i?.name || id));
   } catch (e) {
+    if (/CANCELLED/.test(clean(e))) { S.progress[id] = { stage: 'error', text: 'ยกเลิกแล้ว — กดเล่นเพื่อโหลดต่อจากที่ค้าง' }; toast('ยกเลิกแล้ว'); return; }
     if (/LOGIN_REQUIRED/.test(clean(e))) { S.progress[id] = null; S.running.delete(id); return showLogin('เซสชันหมดอายุ กรุณาเข้าสู่ระบบอีกครั้ง'); }
     S.progress[id] = { stage: 'error', text: '✗ ' + clean(e) };
     toast(clean(e), true);
   } finally {
     S.running.delete(id);
+    if (S.current === id) loadLocal(id);
     okStatus();
     renderHome(); renderLibrary();
     if (S.current === id) renderInstanceHead(find(id));

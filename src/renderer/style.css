@@ -178,12 +178,14 @@ input:focus{border-color:#5a5a62}
 
 /* ---------- instance banner ---------- */
 .banner{position:relative;border:1px solid var(--line2);border-radius:22px;overflow:hidden;margin-top:-6px}
-.bannerArt{height:170px;position:relative}
-.bannerArt::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,transparent 30%,var(--card) 100%)}
+.bannerArt{height:250px;position:relative;-webkit-mask-image:linear-gradient(180deg,#000 0%,#000 35%,rgba(0,0,0,.55) 62%,rgba(0,0,0,.18) 82%,transparent 100%);mask-image:linear-gradient(180deg,#000 0%,#000 35%,rgba(0,0,0,.55) 62%,rgba(0,0,0,.18) 82%,transparent 100%);animation:bannerIn .7s cubic-bezier(.2,.7,.2,1)}
+.bannerArt::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.15) 0%,transparent 30%,rgba(20,20,22,.35) 70%,var(--card) 100%)}
+.banner{background:var(--card)}
+@keyframes bannerIn{from{opacity:0;transform:scale(1.04)}to{opacity:1;transform:none}}
 .banner .back{position:absolute;top:14px;left:14px;background:rgba(0,0,0,.5);backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,.1);border-radius:10px;padding:6px 12px 6px 8px;color:var(--text);display:flex;align-items:center;gap:4px;cursor:pointer;font-size:13px}
 .banner .back svg{width:15px;height:15px}
 .banner .back:hover{background:rgba(0,0,0,.7)}
-.bannerBody{display:flex;align-items:flex-end;gap:22px;padding:0 26px 24px;margin-top:-64px;position:relative;background:var(--card)}
+.bannerBody{display:flex;align-items:flex-end;gap:22px;padding:0 26px 24px;margin-top:-118px;position:relative;background:transparent}
 .instMeta{flex:1;min-width:0;padding-bottom:4px}
 .instMeta h1{margin:2px 0 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .chips{display:flex;gap:6px;flex-wrap:wrap}
@@ -224,10 +226,10 @@ input:focus{border-color:#5a5a62}
 .contentHead{display:flex;align-items:center;gap:12px;margin-bottom:12px}
 .contentHead .muted{margin-left:auto}
 .table{background:var(--card);border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
-.trow{display:grid;grid-template-columns:40px 1fr 130px 90px;gap:14px;align-items:center;padding:10px 18px;border-bottom:1px solid var(--line)}
+.trow{display:grid;grid-template-columns:40px 1fr 130px 90px;transition:background .15s,opacity .2s;gap:14px;align-items:center;padding:10px 18px;border-bottom:1px solid var(--line)}
 .trow:last-child{border:0}
 .trow:not(.head):hover{background:var(--card2)}
-.trow.head{color:var(--dim);font-size:12px;font-weight:500;background:var(--bg2);padding:9px 18px}
+.trow.head{width:auto;height:auto;border-radius:0;margin:0;border:0;border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;font-weight:500;background:var(--bg2);padding:9px 18px}
 .fico{width:34px;height:34px;border-radius:9px;background:var(--card2);border:1px solid var(--line2);display:grid;place-items:center;color:var(--mute)}
 .fico svg{width:16px;height:16px}
 .fname{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -296,3 +298,39 @@ input[type=range]::-webkit-slider-thumb:hover{box-shadow:0 0 0 8px rgba(255,255,
 .msBtn{margin-top:26px;width:100%;justify-content:center;height:50px;font-size:15px;gap:12px}
 .msBtn svg.ms{width:18px;height:18px}
 .gErr{margin-top:14px;color:var(--bad)!important;background:rgba(255,80,80,.07);border:1px solid rgba(255,80,80,.25);border-radius:10px;padding:10px 12px}
+
+/* ---------- v1.2: stop / mods / smooth ---------- */
+.btn{transition:background .18s,color .18s,transform .18s,box-shadow .18s,opacity .18s,border-color .18s}
+.btn.stop{background:rgba(255,107,107,.08);color:var(--bad);border:1px solid rgba(255,107,107,.35);padding:12px 18px;border-radius:12px;font-weight:600;animation:popIn .22s ease}
+.btn.stop svg{width:14px;height:14px;fill:currentColor;stroke:none}
+.btn.stop:hover{background:rgba(255,107,107,.16)}
+.btn.stop.armed{background:var(--bad);color:#000;border-color:var(--bad)}
+@keyframes popIn{from{opacity:0;transform:scale(.92)}to{opacity:1;transform:none}}
+.tabBody{animation:fade .22s ease}
+.progress{animation:fade .25s ease}
+.bar i{transition:width .45s cubic-bezier(.2,.7,.2,1)}
+.pText{transition:color .2s}
+.trow.mods{grid-template-columns:40px 1fr 130px 90px 96px}
+.trow.off{opacity:.45}
+.trow.off:hover{opacity:.8}
+.trow.warn{box-shadow:inset 3px 0 0 var(--bad)}
+.mctl{display:flex;gap:8px;align-items:center;justify-content:flex-end}
+.sw{position:relative;width:36px;height:20px;cursor:pointer;flex:none}
+.sw input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}
+.sw i{position:absolute;inset:0;border-radius:99px;background:var(--line2);transition:background .2s}
+.sw i::after{content:"";position:absolute;top:3px;left:3px;width:14px;height:14px;border-radius:50%;background:#8d8d95;transition:transform .22s cubic-bezier(.2,.7,.2,1),background .2s}
+.sw input:checked+i{background:var(--white)}
+.sw input:checked+i::after{transform:translateX(16px);background:#000}
+.sw input:disabled+i{opacity:.4;cursor:not-allowed}
+.btn.icon.sm{width:30px;height:30px;padding:0;display:grid;place-items:center}
+.btn.icon.sm svg{width:15px;height:15px}
+.btn.del:hover,.btn.del.armed{color:var(--bad);border-color:rgba(255,107,107,.4);background:rgba(255,107,107,.1)}
+.modIssues{border:1px solid rgba(255,107,107,.3);background:rgba(255,107,107,.05);border-radius:14px;padding:14px 16px;margin-bottom:12px;animation:fade .25s ease}
+.miHead{display:flex;gap:10px;align-items:center;margin-bottom:8px}
+.miHead svg{width:18px;height:18px;color:var(--bad)}
+.miRow{display:flex;gap:10px;align-items:flex-start;padding:7px 0;border-top:1px solid rgba(255,107,107,.12)}
+.miFiles{display:flex;flex-wrap:wrap;gap:8px;flex:1}
+.miFile{display:inline-flex;gap:8px;align-items:center;font-size:12.5px;background:var(--card);border:1px solid var(--line2);border-radius:9px;padding:3px 4px 3px 10px}
+.pill.bad{background:rgba(255,107,107,.12);color:var(--bad);border-color:rgba(255,107,107,.35);white-space:nowrap}
+.card,.instCard,.libCard{transition:transform .2s cubic-bezier(.2,.7,.2,1),border-color .2s,box-shadow .2s}
+#views{scroll-behavior:smooth}

@@ -1,0 +1,30 @@
+const { contextBridge, ipcRenderer } = require('electron');
+const on = (ch) => (fn) => ipcRenderer.on(ch, (_e, p) => fn(p));
+
+contextBridge.exposeInMainWorld('nexia', {
+  win: (a) => ipcRenderer.send('win', a),
+  system: () => ipcRenderer.invoke('system:info'),
+  getSettings: () => ipcRenderer.invoke('settings:get'),
+  setSettings: (patch) => ipcRenderer.invoke('settings:set', patch),
+  pickJava: () => ipcRenderer.invoke('settings:pickJava'),
+  open: (what) => ipcRenderer.invoke('open:path', what),
+  account: () => ipcRenderer.invoke('account:get'),
+  selectAccount: (uuid) => ipcRenderer.invoke('account:select', uuid),
+  logout: () => ipcRenderer.invoke('account:logout'),
+  openMinecraft: () => ipcRenderer.invoke('mc:openLauncher'),
+  list: () => ipcRenderer.invoke('instances:list'),
+  manifest: (id) => ipcRenderer.invoke('instances:manifest', id),
+  play: (id) => ipcRenderer.invoke('instances:play', id),
+  launcherLog: () => ipcRenderer.invoke('logs:launcher'),
+  gameLogStart: (id) => ipcRenderer.invoke('logs:game:start', id),
+  gameLogStop: () => ipcRenderer.invoke('logs:game:stop'),
+  installUpdate: () => ipcRenderer.invoke('updater:install'),
+  onProgress: on('progress'),
+  onLog: on('log'),
+  onGameLog: on('gamelog'),
+  onUpdater: on('updater'),
+  onMaximized: on('maximized'),
+  presence: (view, id) => ipcRenderer.send('presence:view', { view, id }),
+  gameRunning: () => ipcRenderer.invoke('game:running'),
+  onGameRunning: on('game:running'),
+});

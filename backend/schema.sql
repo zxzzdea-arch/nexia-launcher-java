@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS instances (
   loader_version TEXT DEFAULT '',     -- 47.3.0 / 0.16.9
   ram_mb INTEGER DEFAULT 4096,
   icon_url TEXT DEFAULT '',
+  banner_url TEXT DEFAULT '',
   all_players INTEGER DEFAULT 0,      -- 1 = ผู้เล่นใน whitelist ทุกคนเห็น
   version INTEGER DEFAULT 1,          -- เพิ่มทุกครั้งที่ไฟล์เปลี่ยน
   updated_at INTEGER NOT NULL

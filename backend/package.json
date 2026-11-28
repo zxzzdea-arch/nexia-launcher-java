@@ -1,0 +1,9 @@
+{
+  "name": "nexia-launcher-api",
+  "private": true,
+  "scripts": {
+    "db:init": "wrangler d1 execute nexia-launcher --remote --file schema.sql",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": { "wrangler": "^4.0.0" }
+}

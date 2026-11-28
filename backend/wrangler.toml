@@ -1,0 +1,14 @@
+name = "nexia-launcher-api"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "nexia-launcher"
+database_id = "098477b9-8a46-45a8-807d-7c76c32545aa"
+
+[[r2_buckets]]
+binding = "FILES"
+bucket_name = "nexia-launcher-files"
+
+# รหัสแอดมินตั้งด้วยคำสั่ง:  npx wrangler secret put ADMIN_TOKEN

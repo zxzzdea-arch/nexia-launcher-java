@@ -1,0 +1,455 @@
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const clean = (e) => String(e && e.message ? e.message : e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+const fmtSize = (n) => (n >= 1073741824 ? (n / 1073741824).toFixed(2) + ' GB' : n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB');
+const fmtRam = (mb) => (mb >= 1024 ? (Math.round((mb / 1024) * 10) / 10) + ' GB' : mb + ' MB');
+const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : '');
+const headUrl = (acc, size = 64) => `https://mc-heads.net/avatar/${encodeURIComponent(acc?.uuid || acc?.name || 'MHF_Steve')}/${size}`;
+const ago = (t) => {
+  if (!t) return 'ยังไม่เคยเล่น';
+  const m = Math.floor((Date.now() - t) / 60000);
+  if (m < 1) return 'เมื่อสักครู่'; if (m < 60) return m + ' นาทีที่แล้ว';
+  const h = Math.floor(m / 60); if (h < 24) return h + ' ชั่วโมงที่แล้ว';
+  const d = Math.floor(h / 24); return d < 30 ? d + ' วันที่แล้ว' : new Date(t).toLocaleDateString('th-TH');
+};
+
+const S = { playing: null, data: { instances: [] }, acc: null, accounts: [], sys: null, settings: null, current: null, tab: 'overview', logMode: 'game', kind: 'all', progress: {}, running: new Set(), launcherLog: [], gameText: '', manifest: null };
+
+// รูปหัวผู้เล่นโหลดไม่ได้ (ออฟไลน์) → ใช้ตัวอักษรแทน
+document.addEventListener('error', (e) => {
+  const img = e.target;
+  if (img.tagName !== 'IMG' || img.dataset.fb || !/mc-heads/.test(img.src)) return;
+  img.dataset.fb = '1';
+  const ch = esc(((img.dataset.name || img.alt || '?')[0] || '?').toUpperCase());
+  img.src = 'data:image/svg+xml;utf8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" fill="#1f1f23"/><text x="32" y="42" font-family="Segoe UI,sans-serif" font-size="28" font-weight="700" fill="#fff" text-anchor="middle">${ch}</text></svg>`);
+}, true);
+const setHead = (img, acc, size) => { delete img.dataset.fb; img.dataset.name = acc?.name || ''; img.src = headUrl(acc, size); };
+document.querySelectorAll('[data-win]').forEach((b) => (b.onclick = () => nexia.win(b.dataset.win)));
+function toast(msg, bad, action) {
+  const t = $('toast'); t.innerHTML = ''; t.className = 'toast' + (bad ? ' bad' : '');
+  t.append(Object.assign(document.createElement('span'), { textContent: msg }));
+  if (action) { const b = Object.assign(document.createElement('button'), { className: 'btn primary sm', textContent: action.label }); b.onclick = action.fn; t.append(b); }
+  clearTimeout(t._h); if (!action) t._h = setTimeout(() => t.classList.add('hide'), 4200);
+}
+function status(text, state) { $('sbText').textContent = text; $('sbDot').className = 'dot ' + (state || ''); }
+
+// ---------- generative art ----------
+function hash(s) { let h = 2166136261; for (const c of String(s)) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; }
+function artEl(inst, cls = 'art') {
+  const d = document.createElement('div');
+  if (inst.icon_url) {
+    d.className = cls; const img = new Image(); img.src = inst.icon_url;
+    img.style.filter = 'grayscale(.2) blur(18px) brightness(.55)'; img.style.transform = 'scale(1.3)';
+    img.onerror = () => { img.remove(); d.classList.add('gen'); paint(); };
+    d.append(img);
+  } else { d.className = cls + ' gen'; paint(); }
+  function paint() {
+    const h = hash(inst.id);
+    d.style.setProperty('--ang', (h % 4) * 45 + 25 + 'deg');
+    d.style.setProperty('--x', 55 + (h % 40) + '%'); d.style.setProperty('--y', 10 + ((h >> 5) % 50) + '%');
+    const g = document.createElement('div'); g.className = 'glyph'; g.textContent = (inst.name || '?')[0].toUpperCase(); d.append(g);
+  }
+  return d;
+}
+function iconEl(inst, cls = 'instIcon') {
+  const d = document.createElement('div'); d.className = cls;
+  if (inst.icon_url) {
+    const img = new Image(); img.src = inst.icon_url; img.onerror = () => { img.remove(); d.textContent = (inst.name || '?')[0].toUpperCase(); };
+    d.append(img);
+  } else d.textContent = (inst.name || '?')[0].toUpperCase();
+  return d;
+}
+
+// ---------- navigation ----------
+const VIEWS = ['home', 'library', 'instance', 'logs', 'settings'];
+const CRUMB = { home: 'หน้าหลัก', library: 'Instances', logs: 'Log', settings: 'ตั้งค่า' };
+function go(view, id) {
+  if (view !== 'instance') { nexia.gameLogStop(); S.current = null; }
+  VIEWS.forEach((v) => $('v-' + v).classList.toggle('hide', v !== view));
+  document.querySelectorAll('.railBtn').forEach((b) => b.classList.toggle('on', b.dataset.view === view || (view === 'instance' && b.dataset.view === 'library')));
+  if (view === 'instance') openInstance(id); else $('crumb').textContent = CRUMB[view];
+  nexia.presence(view, view === 'instance' ? id : null);
+  if (view === 'logs') renderAllLog();
+  if (view === 'settings') renderSettings();
+  renderRail();
+  $('views').scrollTop = 0;
+}
+document.querySelectorAll('.railBtn').forEach((b) => (b.onclick = () => go(b.dataset.view)));
+document.querySelectorAll('[data-go]').forEach((a) => (a.onclick = () => go(a.dataset.go)));
+$('backBtn').onclick = () => go('library');
+$('refreshBtn').onclick = () => load(true);
+
+// ---------- หน้าเข้าสู่ระบบ ----------
+function showLogin() {
+  $('gate').classList.remove('hide'); $('app').classList.add('hide'); $('crumb').textContent = '';
+  const has = S.accounts.length > 0;
+  $('gText').textContent = has ? 'เลือกบัญชี Microsoft ที่ใช้เล่น Minecraft' : '';
+  $('gEmpty').classList.toggle('hide', has);
+  const list = $('gAccList'); list.innerHTML = '';
+  S.accounts.forEach((a) => {
+    const b = document.createElement('button'); b.className = 'accItem';
+    b.innerHTML = `<img alt="${esc(a.name)}"><div><b>${esc(a.name)}</b><div class="muted small">${a.active ? 'บัญชีที่ใช้ล่าสุดใน Minecraft Launcher' : 'บัญชี Microsoft'}</div></div><span class="btn primary sm go">เข้าสู่ระบบ</span>`;
+    setHead(b.querySelector('img'), a);
+    b.onclick = async () => {
+      b.disabled = true; b.querySelector('.go').textContent = 'กำลังเข้าสู่ระบบ...';
+      try { await nexia.selectAccount(a.uuid); await load(); } catch (e) { toast(clean(e), true); b.disabled = false; b.querySelector('.go').textContent = 'เข้าสู่ระบบ'; }
+    };
+    list.append(b);
+  });
+  status('ยังไม่ได้เข้าสู่ระบบ');
+}
+async function refreshAccounts() { const a = await nexia.account(); S.accounts = a.accounts; S.acc = a.current; return a; }
+$('gRetry').onclick = async () => { await refreshAccounts(); showLogin(); toast(S.accounts.length ? `พบ ${S.accounts.length} บัญชี` : 'ยังไม่พบบัญชี', !S.accounts.length); };
+$('gOpenMc').onclick = () => nexia.openMinecraft();
+
+// ---------- load ----------
+async function load(manual) {
+  status('กำลังเชื่อมต่อ...');
+  await refreshAccounts();
+  if (!S.acc) return showLogin();
+  let offline = null;
+  try {
+    S.data = await nexia.list();
+  } catch (e) {
+    const m = clean(e);
+    if (/NO_ACCOUNT/.test(m)) return showLogin();
+    offline = m; S.data = { player: S.acc.name, whitelisted: true, instances: S.data.instances || [], offline: true };
+  }
+  $('gate').classList.add('hide'); $('app').classList.remove('hide');
+  if (offline) { status('ออฟไลน์ — เชื่อมต่อเซิร์ฟเวอร์ไม่ได้', 'err'); toast('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้: ' + offline, true); }
+  else okStatus();
+  $('helloName').textContent = S.acc.name;
+  setHead($('railHead'), S.acc); $('railHead').title = S.acc.name;
+  renderHome(); renderLibrary(); renderRail();
+  if (S.current) { const i = find(S.current); if (i) renderInstanceHead(i); else go('home'); }
+  else if (!$('crumb').textContent) go('home');
+  if (manual) toast('อัปเดตรายการแล้ว');
+}
+const find = (id) => S.data.instances.find((i) => i.id === id);
+
+// ---------- home / library ----------
+function card(inst) {
+  const c = document.createElement('div'); c.className = 'icard';
+  const cover = artEl(inst, 'cover art'); c.append(cover);
+  if (S.playing === inst.id) cover.insertAdjacentHTML('beforeend', '<span class="pill live">กำลังเล่น</span>');
+  else if (!inst.installed) cover.insertAdjacentHTML('beforeend', '<span class="pill">ใหม่</span>');
+  else if (inst.needsUpdate) cover.insertAdjacentHTML('beforeend', '<span class="pill w">อัปเดต</span>');
+  const body = document.createElement('div'); body.className = 'body';
+  body.append(iconEl(inst));
+  const t = document.createElement('div'); t.className = 't';
+  t.innerHTML = `<div class="n">${esc(inst.name)}</div><div class="s">${esc(cap(inst.loader))} ${esc(inst.loader_version || '')}</div>`;
+  body.append(t); c.append(body);
+  c.insertAdjacentHTML('beforeend', `<div class="foot"><span>Minecraft ${esc(inst.mc_version)}</span><span>${esc(ago(inst.lastPlayed))}</span></div>`);
+  const qp = document.createElement('button'); qp.className = 'qp'; qp.title = 'เล่น';
+  qp.innerHTML = '<svg><use href="#i-play"/></svg>';
+  qp.onclick = (e) => { e.stopPropagation(); play(inst.id); };
+  c.append(qp);
+  c.onclick = () => go('instance', inst.id);
+  return c;
+}
+function fillGrid(el, list, emptyText) {
+  el.innerHTML = '';
+  if (!list.length) { el.innerHTML = `<div class="empty">${esc(emptyText)}</div>`; return; }
+  list.forEach((i) => el.append(card(i)));
+}
+function renderHero() {
+  const all = S.data.instances;
+  const h = $('hero'); h.innerHTML = '';
+  const pick = [...all].sort((a, b) => b.lastPlayed - a.lastPlayed)[0];
+  if (!pick) { h.classList.add('hide'); return; }
+  h.classList.remove('hide');
+  h.append(artEl(pick));
+  h.insertAdjacentHTML('beforeend', '<div class="shade"></div>');
+  const body = document.createElement('div'); body.className = 'body';
+  body.append(iconEl(pick, 'instIcon xl'));
+  const t = document.createElement('div');
+  t.innerHTML = `<div class="eyebrow">${pick.lastPlayed ? 'เล่นต่อจากครั้งล่าสุด' : 'แนะนำสำหรับคุณ'}</div><h2>${esc(pick.name)}</h2>
+    <div class="meta"><span class="chip w">${esc(cap(pick.loader))} ${esc(pick.loader_version || '')}</span><span class="chip">Minecraft ${esc(pick.mc_version)}</span><span class="chip">${esc(ago(pick.lastPlayed))}</span></div>`;
+  body.append(t);
+  const btn = document.createElement('button'); btn.className = 'btn play go';
+  btn.innerHTML = `<svg><use href="#i-play"/></svg><span>${S.playing === pick.id ? 'กำลังเล่นอยู่' : S.running.has(pick.id) ? 'กำลังเตรียม...' : pick.installed && !pick.needsUpdate ? 'เล่น' : pick.installed ? 'อัปเดต & เล่น' : 'ติดตั้ง & เล่น'}</span>`;
+  btn.disabled = S.running.has(pick.id) || S.playing === pick.id;
+  if (S.playing === pick.id) btn.classList.add('live');
+  btn.onclick = (e) => { e.stopPropagation(); play(pick.id); };
+  body.append(btn);
+  h.append(body);
+  h.style.cursor = 'pointer'; h.onclick = () => go('instance', pick.id);
+}
+function noAccessEl() {
+  const d = document.createElement('div'); d.className = 'noAccess';
+  d.innerHTML = `<div class="ic"><svg><use href="#i-lock"/></svg></div><div class="grow"><h3>ยังไม่มี instance สำหรับบัญชีนี้</h3>
+    <div class="muted">บัญชี <b style="color:var(--text)">${esc(S.acc?.name)}</b> ยังไม่อยู่ใน whitelist — ส่งชื่อนี้ให้แอดมินเพื่อขอสิทธิ์ แล้วกดรีเฟรช</div></div>`;
+  const b = document.createElement('button'); b.className = 'btn primary'; b.innerHTML = '<svg><use href="#i-copy"/></svg>คัดลอกชื่อ';
+  b.onclick = async () => { await navigator.clipboard.writeText(S.acc?.name || ''); toast('คัดลอกชื่อแล้ว'); };
+  d.append(b); return d;
+}
+function renderHome() {
+  if (S.data.whitelisted === false) {
+    $('hero').classList.add('hide'); $('homeCount').textContent = '';
+    $('homeGrid').innerHTML = ''; $('homeGrid').append(noAccessEl()); return;
+  }
+  renderHero();
+  $('homeCount').textContent = `${S.data.instances.length} รายการ`;
+  fillGrid($('homeGrid'), S.data.instances.slice(0, 6), 'ยังไม่มี instance ที่คุณเข้าได้ — ติดต่อแอดมินเพื่อขอสิทธิ์');
+}
+function renderLibrary() {
+  if (S.data.whitelisted === false) { $('libGrid').innerHTML = ''; $('libGrid').append(noAccessEl()); return; }
+  const q = $('libSearch').value.trim().toLowerCase();
+  fillGrid($('libGrid'), S.data.instances.filter((i) => !q || i.name.toLowerCase().includes(q) || i.id.includes(q)), q ? 'ไม่พบ instance' : 'ยังไม่มี instance');
+}
+$('libSearch').oninput = renderLibrary;
+function renderRail() {
+  const r = $('railInst'); r.innerHTML = '';
+  S.data.instances.forEach((i) => {
+    const d = iconEl(i, 'railInst instIcon'); d.title = i.name;
+    if (i.id === S.current) d.classList.add('on');
+    if (i.id === S.playing) { d.classList.add('live'); d.title = i.name + ' — กำลังเล่น'; }
+    d.onclick = () => go('instance', i.id);
+    r.append(d);
+  });
+}
+
+// ---------- instance ----------
+async function openInstance(id) {
+  const i = find(id); if (!i) return go('home');
+  S.current = id; S.manifest = null; S.gameText = ''; S.kind = 'all';
+  $('crumb').textContent = 'Instances  /  ' + i.name;
+  renderInstanceHead(i);
+  setTab(S.tab);
+  nexia.gameLogStart(id);
+  try { const m = await nexia.manifest(id); if (S.current === id) { S.manifest = m; renderContent(); renderInfo(i); } } catch (e) { toast(clean(e), true); }
+}
+function renderInstanceHead(i) {
+  const art = $('iArt'); art.innerHTML = ''; art.className = 'bannerArt'; art.append(artEl(i)); art.firstChild.style.cssText = 'position:absolute;inset:0';
+  $('iIcon').replaceWith(Object.assign(iconEl(i, 'instIcon xl'), { id: 'iIcon' }));
+  $('iEyebrow').textContent = `Instance · ${i.id}`;
+  $('iName').textContent = i.name;
+  $('iChips').innerHTML = (S.playing === i.id ? '<span class="chip live">กำลังเล่นอยู่</span>' : '') + [`<span class="chip w">${esc(cap(i.loader))} ${esc(i.loader_version || '')}</span>`, `<span class="chip">Minecraft ${esc(i.mc_version)}</span>`, `<span class="chip">RAM ${esc(fmtRam(i.ram))}</span>`].join('');
+  $('iDesc').textContent = i.description || 'ไม่มีคำอธิบาย';
+  renderInfo(i); renderPlayBtn(); renderProgress();
+}
+function renderInfo(i) {
+  const files = S.manifest?.files || [];
+  const mods = files.filter((f) => f.path.startsWith('mods/')).length;
+  const total = files.reduce((s, f) => s + f.size, 0);
+  const st = !i.installed ? 'ยังไม่ติดตั้ง' : i.needsUpdate ? 'มีอัปเดต' : 'ล่าสุดแล้ว';
+  $('iStats').innerHTML = [['มอด', S.manifest ? mods : '–', 'ตัว'], ['ขนาด', S.manifest ? fmtSize(total).split(' ')[0] : '–', S.manifest ? fmtSize(total).split(' ')[1] : ''], ['RAM', fmtRam(i.ram).split(' ')[0], fmtRam(i.ram).split(' ')[1]], ['สถานะ', st, '']]
+    .map(([k, v, u]) => `<div class="stat"><div class="k">${esc(k)}</div><div class="v">${esc(v)}<small>${esc(u)}</small></div></div>`).join('');
+  const kv = [['ID', i.id], ['Minecraft', i.mc_version], ['Loader', `${cap(i.loader)} ${i.loader_version || ''}`], ['เวอร์ชันแพ็ก', 'v' + i.version], ['เล่นล่าสุด', ago(i.lastPlayed)], ['ไฟล์ทั้งหมด', S.manifest ? files.length + ' ไฟล์' : '…']];
+  $('iInfo').innerHTML = '<div class="cardLabel">ข้อมูล</div>' + kv.map(([k, v]) => `<div class="kv"><span>${esc(k)}</span><span>${esc(v)}</span></div>`).join('');
+}
+function renderPlayBtn() {
+  const i = find(S.current); if (!i) return;
+  const b = $('iPlay'); const busy = S.running.has(i.id);
+  if (S.playing === i.id && !busy) { b.disabled = true; b.className = 'btn play live'; b.querySelector('span').textContent = 'กำลังเล่นอยู่'; return; }
+  b.disabled = busy; b.className = 'btn play' + (busy ? ' busy' : '');
+  b.querySelector('span').innerHTML = busy ? 'กำลังเตรียม...' : !i.installed ? 'ติดตั้ง & เล่น' : i.needsUpdate ? 'เล่น <span class="upd">UPDATE</span>' : 'เล่น';
+}
+function renderProgress() {
+  const p = S.progress[S.current];
+  const show = p && (S.running.has(S.current) || p.stage === 'done' || p.stage === 'error');
+  $('iProgress').classList.toggle('hide', !show);
+  if (!show) return;
+  $('iPText').textContent = p.text || '';
+  $('iPText').style.color = p.stage === 'error' ? 'var(--bad)' : '';
+  const det = typeof p.percent === 'number';
+  $('iPPct').textContent = det ? Math.round(p.percent * 100) + '%' : '';
+  $('iPBar').parentElement.classList.toggle('indet', !det && S.running.has(S.current));
+  $('iPBar').style.width = det ? Math.round(p.percent * 100) + '%' : p.stage === 'error' ? '0' : '';
+}
+$('iPlay').onclick = () => S.current && play(S.current);
+$('iFolder').onclick = () => S.current && nexia.open(S.current);
+
+document.querySelectorAll('.tab').forEach((t) => (t.onclick = () => setTab(t.dataset.tab)));
+function setTab(tab) {
+  S.tab = tab;
+  document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('on', t.dataset.tab === tab));
+  ['overview', 'content', 'logs', 'isettings'].forEach((t) => $('t-' + t).classList.toggle('hide', t !== tab));
+  if (tab === 'logs') renderConsole(true);
+  if (tab === 'isettings') renderInstanceRam();
+  if (tab === 'content') renderContent();
+}
+
+// content
+const KINDS = [['all', 'ทั้งหมด'], ['mods/', 'มอด'], ['config/', 'Config'], ['resourcepacks/', 'Resource'], ['shaderpacks/', 'Shader']];
+const kindOf = (p) => (p.startsWith('mods/') ? 'มอด' : p.startsWith('config/') ? 'Config' : p.startsWith('resourcepacks/') ? 'Resource Pack' : p.startsWith('shaderpacks/') ? 'Shader' : 'ไฟล์');
+function renderContent() {
+  const list = $('contentList');
+  $('contentKinds').innerHTML = KINDS.map(([k, l]) => `<button data-kind="${k}" class="${S.kind === k ? 'on' : ''}">${l}</button>`).join('');
+  if (!S.manifest) { list.innerHTML = '<div class="trow"><span></span><span class="muted">กำลังโหลด...</span></div>'; return; }
+  const q = $('contentSearch').value.trim().toLowerCase();
+  const files = S.manifest.files.filter((f) => (S.kind === 'all' || f.path.startsWith(S.kind)) && (!q || f.path.toLowerCase().includes(q)));
+  $('contentCount').textContent = `${files.length} ไฟล์`;
+  list.innerHTML = '<div class="trow head"><span></span><span>ชื่อ</span><span>ประเภท</span><span style="text-align:right">ขนาด</span></div>' +
+    (files.map((f) => {
+      const name = f.path.split('/').pop();
+      const mod = f.path.startsWith('mods/');
+      return `<div class="trow"><div class="fico"><svg><use href="#${mod ? 'i-box' : 'i-file'}"/></svg></div>
+        <div style="min-width:0"><div class="fname">${esc(mod ? name.replace(/\.jar$/i, '') : name)}</div><div class="fpath">${esc(f.path)}</div></div>
+        <span><span class="pill">${kindOf(f.path)}</span></span><span class="fsize">${fmtSize(f.size)}</span></div>`;
+    }).join('') || '<div class="trow"><span></span><span class="muted">ไม่มีไฟล์</span></div>');
+}
+$('contentSearch').oninput = renderContent;
+$('contentKinds').onclick = (e) => { const b = e.target.closest('[data-kind]'); if (b) { S.kind = b.dataset.kind; renderContent(); } };
+
+// ---------- logs ----------
+const fmtTime = (t) => new Date(t).toLocaleTimeString('th-TH', { hour12: false });
+const lineClass = (l) => (/\b(ERROR|FATAL|Exception|Caused by)\b|✗/.test(l) ? 'e' : /\bWARN\b|ลบไฟล์/.test(l) ? 'w' : /✓/.test(l) ? 'o' : '');
+function renderLines(el, lines, filter, auto, emptyMsg) {
+  const q = filter.trim().toLowerCase();
+  const shown = (q ? lines.filter((l) => l.toLowerCase().includes(q)) : lines).slice(-4000);
+  const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+  el.innerHTML = shown.map((l) => { const c = lineClass(l); return c ? `<span class="${c}">${esc(l)}</span>` : esc(l); }).join('\n') || `<span class="d">${esc(emptyMsg || '— ยังไม่มี log —')}</span>`;
+  if (auto && (atBottom || el._first)) el.scrollTop = el.scrollHeight;
+  el._first = false;
+}
+function renderConsole(first) {
+  const el = $('iConsole'); if (first) el._first = true;
+  if (S.logMode === 'game') renderLines(el, S.gameText ? S.gameText.split(/\r?\n/) : [], $('logFilter').value, $('logAuto').checked, '— ยังไม่มี log เกม · log จะแสดงที่นี่แบบสดเมื่อเกมเปิด —');
+  else renderLines(el, S.launcherLog.filter((e) => e.id === S.current).map((e) => `[${fmtTime(e.t)}] ${e.line}`), $('logFilter').value, $('logAuto').checked);
+}
+document.querySelectorAll('[data-log]').forEach((b) => (b.onclick = () => {
+  S.logMode = b.dataset.log;
+  document.querySelectorAll('[data-log]').forEach((x) => x.classList.toggle('on', x === b));
+  renderConsole(true);
+}));
+$('logFilter').oninput = () => renderConsole();
+$('logCopy').onclick = async () => { await navigator.clipboard.writeText($('iConsole').innerText); toast('คัดลอก log แล้ว'); };
+const allLines = () => S.launcherLog.map((e) => `[${fmtTime(e.t)}] ${e.line}`);
+function renderAllLog() { const el = $('allConsole'); el._first = true; renderLines(el, allLines(), $('allLogFilter').value, true); }
+$('allLogFilter').oninput = renderAllLog;
+$('allLogCopy').onclick = async () => { await navigator.clipboard.writeText($('allConsole').innerText); toast('คัดลอก log แล้ว'); };
+let logTimer = null;
+nexia.onLog((e) => {
+  S.launcherLog.push(e); if (S.launcherLog.length > 3000) S.launcherLog.shift();
+  clearTimeout(logTimer);
+  logTimer = setTimeout(() => {
+    if (!$('v-logs').classList.contains('hide')) renderLines($('allConsole'), allLines(), $('allLogFilter').value, true);
+    if (S.current && S.tab === 'logs' && S.logMode === 'nexia') renderConsole();
+  }, 80);
+});
+nexia.onGameLog((g) => {
+  if (g.id !== S.current) return;
+  S.gameText = g.reset ? g.text : S.gameText + g.text;
+  if (S.gameText.length > 600000) S.gameText = S.gameText.slice(-400000);
+  if (S.tab === 'logs' && S.logMode === 'game') renderConsole();
+});
+
+// ---------- play ----------
+async function play(id) {
+  if (S.running.has(id)) return;
+  S.running.add(id);
+  S.progress[id] = { stage: 'fetch', text: 'กำลังเริ่ม...' };
+  renderHero();
+  if (S.current === id) { renderPlayBtn(); renderProgress(); } else toast('กำลังเตรียม ' + (find(id)?.name || id) + '...');
+  status('กำลังเตรียม ' + (find(id)?.name || id) + '...', 'on');
+  try {
+    await nexia.play(id);
+    const i = find(id);
+    if (i) { i.installed = true; i.needsUpdate = false; i.lastPlayed = Date.now(); }
+    S.progress[id] = { stage: 'done', text: `เปิด Minecraft Launcher แล้ว — เลือกโปรไฟล์ “Nexia • ${i?.name || id}” แล้วกด Play`, percent: 1 };
+    toast('✓ เปิด Minecraft Launcher แล้ว');
+  } catch (e) {
+    S.progress[id] = { stage: 'error', text: '✗ ' + clean(e) };
+    toast(clean(e), true);
+  } finally {
+    S.running.delete(id);
+    okStatus();
+    renderHome(); renderLibrary();
+    if (S.current === id) renderInstanceHead(find(id));
+  }
+}
+nexia.onProgress((p) => {
+  S.progress[p.id] = { ...S.progress[p.id], ...p, percent: typeof p.percent === 'number' ? p.percent : undefined };
+  if (p.id === S.current) renderProgress();
+});
+
+// ---------- RAM ----------
+function setupRange(range, num, min, max, val, onChange) {
+  range.min = min; range.max = max; num.min = min; num.max = max;
+  const paint = () => { range.style.setProperty('--p', ((range.value - min) / (max - min)) * 100 + '%'); onChange?.(Number(range.value)); };
+  range.value = val; num.value = val; paint();
+  range.oninput = () => { num.value = range.value; paint(); };
+  num.onchange = () => { const v = Math.min(max, Math.max(min, Math.round(Number(num.value) / 256) * 256 || min)); num.value = v; range.value = v; paint(); };
+  return (v) => { range.value = v; num.value = v; paint(); };
+}
+function renderInstanceRam() {
+  const i = find(S.current); if (!i || !S.sys) return;
+  const max = Math.floor(S.sys.totalRam / 256) * 256;
+  $('iRamRec').textContent = fmtRam(i.ram_mb); $('iRamTotal').textContent = fmtRam(S.sys.totalRam);
+  $('iRamMin').textContent = '1 GB'; $('iRamMax').textContent = fmtRam(max);
+  const set = setupRange($('iRam'), $('iRamNum'), 1024, max, Math.min(i.ram, max), (v) => {
+    $('iRamBig').innerHTML = `${esc(fmtRam(v).split(' ')[0])}<small>${esc(fmtRam(v).split(' ')[1])}</small>`;
+    $('iRamWarn').classList.toggle('hide', v <= S.sys.totalRam * 0.75);
+    $('iPresets').querySelectorAll('button').forEach((b) => b.classList.toggle('on', Number(b.dataset.v) === v));
+  });
+  $('iPresets').innerHTML = [2, 4, 6, 8, 12, 16].filter((g) => g * 1024 <= max).map((g) => `<button data-v="${g * 1024}">${g} GB</button>`).join('');
+  $('iPresets').onclick = (e) => { const b = e.target.closest('button'); if (b) set(Number(b.dataset.v)); };
+  set(Math.min(i.ram, max));
+}
+$('iRamSave').onclick = async () => {
+  const v = Number($('iRam').value);
+  S.settings.ramOverrides = { ...S.settings.ramOverrides, [S.current]: v };
+  await nexia.setSettings({ ramOverrides: S.settings.ramOverrides });
+  const i = find(S.current); i.ram = v; renderInstanceHead(i);
+  toast(`บันทึก RAM ${fmtRam(v)} แล้ว · มีผลตอนกดเล่นครั้งถัดไป`);
+};
+$('iRamReset').onclick = async () => {
+  const o = { ...S.settings.ramOverrides }; delete o[S.current]; S.settings.ramOverrides = o;
+  await nexia.setSettings({ ramOverrides: o });
+  const i = find(S.current); i.ram = S.settings.defaultRam || i.ram_mb; renderInstanceHead(i); renderInstanceRam();
+  toast('กลับไปใช้ค่าเริ่มต้นแล้ว');
+};
+
+// ---------- settings ----------
+function renderSettings() {
+  if (!S.sys || !S.settings) return;
+  const max = Math.floor(S.sys.totalRam / 256) * 256;
+  $('sRamMax').textContent = fmtRam(max);
+  setupRange($('sRam'), $('sRamNum'), 0, max, S.settings.defaultRam || 0);
+  $('sJava').value = S.settings.javaPath || ''; $('sArgs').value = S.settings.javaArgs || '';
+  $('sMin').checked = S.settings.minimizeOnPlay !== false;
+  $('sDiscord').checked = S.settings.discordRpc !== false;
+  $('sDiscordNote').textContent = S.sys.discordReady ? 'ต้องเปิดแอป Discord บนคอมไว้ · เพื่อน ๆ จะเห็นว่ากำลังเล่น instance ไหน' : 'ยังไม่ได้ใส่ Discord Application ID ใน config.js (ติดต่อผู้พัฒนา)';
+  $('sDiscord').disabled = !S.sys.discordReady;
+  if (S.acc) { setHead($('sHead'), S.acc); $('sName').textContent = S.acc.name; $('sUuid').textContent = S.acc.uuid; }
+  const wl = S.data.whitelisted !== false;
+  $('sWl').textContent = wl ? 'อยู่ใน whitelist' : 'ยังไม่อยู่ใน whitelist'; $('sWl').className = 'pill ' + (wl ? 'ok' : 'no');
+}
+$('sJavaPick').onclick = async () => { const p = await nexia.pickJava(); if (p) $('sJava').value = p; };
+$('sJavaClear').onclick = () => ($('sJava').value = '');
+$('sData').onclick = () => nexia.open('data');
+$('sLogout').onclick = async () => { await nexia.logout(); S.data = { instances: [] }; S.current = null; await refreshAccounts(); showLogin(); };
+$('sSave').onclick = async () => {
+  const patch = { defaultRam: Number($('sRam').value), javaPath: $('sJava').value, javaArgs: $('sArgs').value.trim(), minimizeOnPlay: $('sMin').checked, discordRpc: $('sDiscord').checked };
+  await nexia.setSettings(patch); Object.assign(S.settings, patch);
+  S.data.instances.forEach((i) => (i.ram = S.settings.ramOverrides[i.id] || patch.defaultRam || i.ram_mb));
+  toast('บันทึกการตั้งค่าแล้ว');
+};
+
+// ---------- เกมกำลังเล่นอยู่ ----------
+function okStatus() {
+  if (!S.acc) return;
+  const p = S.playing && find(S.playing);
+  if (p) status(`กำลังเล่น ${p.name} · ${S.acc.name}`, 'on');
+  else if (S.data.whitelisted === false) status(`เชื่อมต่อแล้ว · ${S.acc.name} · ยังไม่อยู่ใน whitelist`);
+  else status(`เชื่อมต่อแล้ว · ${S.acc.name}`, 'on');
+}
+nexia.onGameRunning((id) => {
+  S.playing = id;
+  okStatus(); renderHome(); renderLibrary(); renderRail();
+  if (S.current) renderInstanceHead(find(S.current));
+});
+
+// ---------- updater ----------
+nexia.onUpdater((u) => {
+  if (u.state === 'available') toast(`กำลังโหลด Nexia เวอร์ชันใหม่ ${u.version}...`);
+  if (u.state === 'ready') toast('อัปเดต Nexia พร้อมติดตั้ง', false, { label: 'รีสตาร์ท', fn: () => nexia.installUpdate() });
+});
+
+// ---------- start ----------
+(async () => {
+  [S.sys, S.settings, S.launcherLog, S.playing] = await Promise.all([nexia.system(), nexia.getSettings(), nexia.launcherLog(), nexia.gameRunning()]);
+  $('sbVer').textContent = 'v' + S.sys.version; $('sbRam').textContent = 'RAM ' + fmtRam(S.sys.totalRam);
+  await load();
+})();

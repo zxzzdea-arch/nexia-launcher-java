@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https: data:; style-src 'self' 'unsafe-inline'; font-src 'self'">
+<title>Nexia Launcher</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></symbol>
+  <symbol id="i-lib" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
+  <symbol id="i-log" viewBox="0 0 24 24"><path d="m5 8 4 4-4 4M11 17h8"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15l13-7.5z" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></symbol>
+  <symbol id="i-box" viewBox="0 0 24 24"><path d="M21 8 12 3 3 8v8l9 5 9-5zM3 8l9 5 9-5M12 13v8"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8zM14 3v5h5"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 18 9 12l6-6"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+  <symbol id="i-chip" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></symbol>
+</svg>
+
+<div class="titlebar">
+  <div class="drag"><span class="crumb" id="crumb"></span></div>
+  <button class="tb" data-win="min" title="ย่อ"><svg viewBox="0 0 12 12"><path d="M2 6h8"/></svg></button>
+  <button class="tb" data-win="max" title="ขยาย"><svg viewBox="0 0 12 12"><rect x="2.5" y="2.5" width="7" height="7"/></svg></button>
+  <button class="tb close" data-win="close" title="ปิด"><svg viewBox="0 0 12 12"><path d="m2.5 2.5 7 7m0-7-7 7"/></svg></button>
+</div>
+
+<!-- ===== Login (หน้าแรก) ===== -->
+<section id="gate" class="hide">
+  <div class="gateGrid"></div>
+  <div class="gateCard">
+    <img class="logo big" src="logo.png" alt="Nexia">
+    <div class="eyebrow caps">NEXIA LAUNCHER</div>
+    <h1 id="gTitle">เข้าสู่ระบบ</h1>
+    <p class="muted" id="gText"></p>
+    <div class="accPick" id="gAccList"></div>
+    <div class="gEmpty hide" id="gEmpty">
+      <svg><use href="#i-user"/></svg>
+      <div><b>ไม่พบบัญชี Microsoft ในเครื่องนี้</b><div class="muted small">เปิด Minecraft Launcher แล้วล็อกอินบัญชีที่ซื้อ Minecraft: Java Edition</div></div>
+    </div>
+    <div class="gActions">
+      <button class="btn ghost" id="gOpenMc">เปิด Minecraft Launcher</button>
+      <button class="btn ghost" id="gRetry"><svg><use href="#i-refresh"/></svg>ค้นหาบัญชีอีกครั้ง</button>
+    </div>
+    <p class="muted small gHint">เพิ่ม/สลับบัญชีได้ใน Minecraft Launcher · Nexia อ่านเฉพาะชื่อบัญชี ไม่เก็บรหัสผ่าน</p>
+  </div>
+  <div class="gateFoot">© Novalabs Studio</div>
+</section>
+
+<!-- ===== App ===== -->
+<div id="app" class="hide">
+  <nav class="rail">
+    <img class="logo" src="logo.png" alt="Nexia">
+    <button class="railBtn on" data-view="home" title="หน้าหลัก"><svg><use href="#i-home"/></svg></button>
+    <button class="railBtn" data-view="library" title="Instances"><svg><use href="#i-lib"/></svg></button>
+    <div class="railSep"></div>
+    <div id="railInst"></div>
+    <div class="grow"></div>
+    <button class="railBtn" data-view="logs" title="Log"><svg><use href="#i-log"/></svg></button>
+    <button class="railBtn" data-view="settings" title="ตั้งค่า"><svg><use href="#i-gear"/></svg></button>
+    <img class="head" id="railHead" alt="" title="">
+  </nav>
+
+  <div class="mainWrap">
+    <main id="views">
+      <!-- Home -->
+      <section class="view" id="v-home">
+        <div class="hello">
+          <div>
+            <div class="eyebrow">ยินดีต้อนรับกลับมา</div>
+            <h1 class="display" id="helloName">—</h1>
+          </div>
+          <button class="btn ghost" id="refreshBtn"><svg><use href="#i-refresh"/></svg>รีเฟรช</button>
+        </div>
+        <div class="hero" id="hero"></div>
+        <div class="sectionHead"><h3>คลัง Instance</h3><span class="muted small" id="homeCount"></span><a class="link" data-go="library">ดูทั้งหมด →</a></div>
+        <div class="grid" id="homeGrid"></div>
+      </section>
+
+      <!-- Library -->
+      <section class="view hide" id="v-library">
+        <div class="pageHead">
+          <div><div class="eyebrow caps">LIBRARY</div><h1>Instances</h1></div>
+          <div class="search"><svg><use href="#i-search"/></svg><input id="libSearch" placeholder="ค้นหา instance..."></div>
+        </div>
+        <div class="grid" id="libGrid"></div>
+      </section>
+
+      <!-- Instance -->
+      <section class="view hide" id="v-instance">
+        <div class="banner" id="iBanner">
+          <div class="bannerArt" id="iArt"></div>
+          <button class="back" id="backBtn"><svg><use href="#i-back"/></svg>กลับ</button>
+          <div class="bannerBody">
+            <div class="instIcon xl" id="iIcon"></div>
+            <div class="instMeta">
+              <div class="eyebrow caps" id="iEyebrow"></div>
+              <h1 class="display" id="iName"></h1>
+              <div class="chips" id="iChips"></div>
+            </div>
+            <div class="instActions">
+              <button class="btn icon ghost" id="iFolder" title="เปิดโฟลเดอร์"><svg><use href="#i-folder"/></svg></button>
+              <button class="btn play" id="iPlay"><svg><use href="#i-play"/></svg><span>เล่น</span></button>
+            </div>
+          </div>
+        </div>
+        <div class="progress hide" id="iProgress"><div class="pRow"><span class="pText" id="iPText"></span><span class="pPct" id="iPPct"></span></div><div class="bar"><i id="iPBar"></i></div></div>
+        <div class="tabs">
+          <button class="tab on" data-tab="overview">ภาพรวม</button>
+          <button class="tab" data-tab="content">เนื้อหา</button>
+          <button class="tab" data-tab="logs">Log</button>
+          <button class="tab" data-tab="isettings">ตั้งค่า</button>
+        </div>
+        <div class="tabBody" id="t-overview">
+          <div class="stats" id="iStats"></div>
+          <div class="cols">
+            <div class="card"><div class="cardLabel">รายละเอียด</div><p id="iDesc" class="desc"></p></div>
+            <div class="card info" id="iInfo"></div>
+          </div>
+        </div>
+        <div class="tabBody hide" id="t-content">
+          <div class="contentHead">
+            <div class="search"><svg><use href="#i-search"/></svg><input id="contentSearch" placeholder="ค้นหามอด / ไฟล์..."></div>
+            <div class="seg" id="contentKinds"></div>
+            <span class="muted small" id="contentCount"></span>
+          </div>
+          <div class="table" id="contentList"></div>
+          <p class="muted small note"><svg><use href="#i-lock"/></svg>ไฟล์ใน instance นี้จัดการโดยแอดมิน มอดที่เพิ่มเองจะถูกลบตอนอัปเดต</p>
+        </div>
+        <div class="tabBody hide" id="t-logs">
+          <div class="logBar">
+            <div class="seg"><button class="on" data-log="game">Log เกม</button><button data-log="nexia">Log ติดตั้ง</button></div>
+            <div class="search sm"><svg><use href="#i-search"/></svg><input id="logFilter" placeholder="กรอง..."></div>
+            <label class="check"><input type="checkbox" id="logAuto" checked><span></span>เลื่อนตาม</label>
+            <button class="btn ghost sm" id="logCopy"><svg><use href="#i-copy"/></svg>คัดลอก</button>
+          </div>
+          <pre class="console" id="iConsole"></pre>
+        </div>
+        <div class="tabBody hide" id="t-isettings">
+          <div class="card">
+            <div class="cardHead"><div><div class="cardLabel">หน่วยความจำ</div><h4>RAM สำหรับ instance นี้</h4></div><div class="ramBig" id="iRamBig"></div></div>
+            <p class="muted small">แอดมินแนะนำ <b id="iRamRec"></b> · เครื่องนี้มี <b id="iRamTotal"></b></p>
+            <div class="ramRow">
+              <input type="range" id="iRam" min="1024" step="256">
+              <div class="ramVal"><input type="number" id="iRamNum" step="256"><span>MB</span></div>
+            </div>
+            <div class="ramScale"><span id="iRamMin"></span><span id="iRamMax"></span></div>
+            <div class="presets" id="iPresets"></div>
+            <div class="ramWarn hide" id="iRamWarn">ตั้งเกิน 75% ของแรมเครื่อง อาจทำให้เครื่องค้าง</div>
+            <div class="row end"><button class="btn ghost" id="iRamReset">ใช้ค่าเริ่มต้น</button><button class="btn primary" id="iRamSave">บันทึก</button></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Logs -->
+      <section class="view hide" id="v-logs">
+        <div class="pageHead"><div><div class="eyebrow caps">DIAGNOSTICS</div><h1>Log ของ Launcher</h1></div>
+          <div class="row"><div class="search sm"><svg><use href="#i-search"/></svg><input id="allLogFilter" placeholder="กรอง..."></div>
+          <button class="btn ghost sm" id="allLogCopy"><svg><use href="#i-copy"/></svg>คัดลอก</button></div>
+        </div>
+        <pre class="console tall" id="allConsole"></pre>
+      </section>
+
+      <!-- Settings -->
+      <section class="view hide" id="v-settings">
+        <div class="pageHead"><div><div class="eyebrow caps">PREFERENCES</div><h1>ตั้งค่า</h1></div></div>
+        <div class="setGrid">
+          <div class="card">
+            <div class="cardLabel">บัญชี</div>
+            <div class="accRow"><img class="head lg" id="sHead" alt=""><div class="grow"><b id="sName"></b><div class="muted small mono" id="sUuid"></div></div><span class="pill ok" id="sWl">อยู่ใน whitelist</span></div>
+            <p class="muted small">บัญชีมาจาก Minecraft Launcher</p>
+            <div class="row" style="margin-top:14px"><button class="btn ghost" id="sLogout">ออกจากระบบ / สลับบัญชี</button></div>
+          </div>
+          <div class="card">
+            <div class="cardLabel">หน่วยความจำ</div>
+            <h4>RAM เริ่มต้น</h4>
+            <p class="muted small">ใช้กับทุก instance ที่ไม่ได้ตั้งแยก · ซ้ายสุด = ใช้ค่าที่แอดมินแนะนำ</p>
+            <div class="ramRow">
+              <input type="range" id="sRam" min="0" step="256">
+              <div class="ramVal"><input type="number" id="sRamNum" step="256"><span>MB</span></div>
+            </div>
+            <div class="ramScale"><span>ค่าแอดมิน</span><span id="sRamMax"></span></div>
+          </div>
+          <div class="card">
+            <div class="cardLabel">Java</div>
+            <p class="muted small">เว้นว่าง = ใช้ Java ที่มากับ Minecraft Launcher (แนะนำ)</p>
+            <div class="row"><input id="sJava" placeholder="อัตโนมัติ" readonly><button class="btn ghost" id="sJavaPick">เลือก...</button><button class="btn ghost" id="sJavaClear">ล้าง</button></div>
+            <label class="lbl">JVM arguments เพิ่มเติม</label>
+            <input id="sArgs" class="mono" placeholder="-XX:+UseStringDeduplication">
+          </div>
+          <div class="card">
+            <div class="cardLabel">ทั่วไป</div>
+            <label class="toggle"><input type="checkbox" id="sDiscord"><span></span>แสดงสถานะบน Discord</label>
+            <p class="muted small" id="sDiscordNote" style="margin:4px 0 12px 52px"></p>
+            <label class="toggle"><input type="checkbox" id="sMin"><span></span>ย่อ Nexia ลงหลังเปิดเกม</label>
+            <div class="row" style="margin-top:16px"><button class="btn ghost" id="sData"><svg><use href="#i-folder"/></svg>เปิดโฟลเดอร์ข้อมูล</button></div>
+          </div>
+        </div>
+        <div class="row end"><button class="btn primary" id="sSave">บันทึกการตั้งค่า</button></div>
+      </section>
+    </main>
+
+    <footer class="statusbar">
+      <span class="dot" id="sbDot"></span><span id="sbText">กำลังเชื่อมต่อ...</span>
+      <span class="grow"></span>
+      <span id="sbRam"></span><span class="sep">·</span><span id="sbVer"></span>
+    </footer>
+  </div>
+</div>
+
+<div class="toast hide" id="toast"></div>
+<script src="app.js"></script>
+</body>
+</html>

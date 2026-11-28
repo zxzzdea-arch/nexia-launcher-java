@@ -33,4 +33,5 @@ contextBridge.exposeInMainWorld('nexia', {
   presence: (view, id) => ipcRenderer.send('presence:view', { view, id }),
   gameRunning: () => ipcRenderer.invoke('game:running'),
   onGameRunning: on('game:running'),
+  onRefreshKey: on('refresh-key'),
 });

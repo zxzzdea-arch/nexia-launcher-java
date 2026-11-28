@@ -99,6 +99,12 @@ function createWindow() {
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  // F5 / Ctrl+R = รีเฟรชรายการ (ไม่ให้รีโหลดทั้งหน้า)
+  win.webContents.on('before-input-event', (e, i) => {
+    if (i.type !== 'keyDown') return;
+    const k = String(i.key).toLowerCase();
+    if (k === 'f5' || ((i.control || i.meta) && k === 'r')) { e.preventDefault(); win.webContents.send('refresh-key'); }
+  });
   // คลิกขวา: คัดลอก / วาง / เลือกทั้งหมด
   win.webContents.on('context-menu', (_e, p) => {
     const { Menu } = require('electron');

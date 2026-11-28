@@ -41,6 +41,18 @@
   .bar{height:6px;background:#0d0d0f;border-radius:99px;overflow:hidden;margin-top:8px}
   .bar i{display:block;height:100%;width:0;background:var(--acc);transition:width .15s}
   .hide{display:none}
+  .small{font-size:12px}
+  .media{display:grid;grid-template-columns:300px 1fr;gap:12px;margin-top:4px;position:relative}
+  .mcard{display:flex;gap:12px;align-items:center;align-self:start;background:#0d0d0f;border:1px solid var(--line);border-radius:12px;padding:12px}
+  .mcard.wide{flex-direction:column;align-items:stretch}
+  .mprev{background:#18181b;border:1px dashed #333;border-radius:10px;display:grid;place-items:center;color:var(--mute);font-size:12px;overflow:hidden;background-size:cover;background-position:center;flex:none}
+  .mprev.icon{width:96px;height:96px}
+  .mprev.banner{width:100%;aspect-ratio:16/5}
+  .mprev.has{border-style:solid}.mprev.has span{display:none}
+  .up{cursor:pointer;margin:0;color:var(--text)!important;font-size:14px!important}
+  .media.locked .mcard{opacity:.35;pointer-events:none}
+  .mnote{grid-column:1/-1;display:none}.media.locked .mnote{display:block}
+  .thumb{width:36px;height:36px;border-radius:8px;object-fit:cover;background:#18181b;vertical-align:middle;margin-right:10px}
   input.note{background:transparent;border:1px solid transparent;padding:6px 8px}
   input.note:hover{border-color:var(--line)}
   input.note:focus{border-color:#555;background:#0d0d0f}
@@ -108,9 +120,22 @@
         <div><label>Loader</label><select id="f_loader"><option value="forge">Forge</option><option value="fabric">Fabric</option><option value="vanilla">Vanilla</option></select></div>
         <div><label>เวอร์ชัน Loader</label><input id="f_lv" placeholder="47.3.0"></div>
         <div><label>RAM (MB)</label><input id="f_ram" type="number" value="4096"></div>
-        <div><label>ลิงก์รูปไอคอน</label><input id="f_icon" placeholder="https://..."></div>
       </div>
       <label>คำอธิบาย</label><textarea id="f_desc"></textarea>
+      <label>รูปของ instance</label>
+      <div class="media" id="mediaBox">
+        <div class="mcard">
+          <div class="mprev icon" id="prevIcon"><span>ไม่มีไอคอน</span></div>
+          <div class="mside"><b>ไอคอน</b><div class="muted small">สี่เหลี่ยมจัตุรัส แนะนำ 512×512</div>
+            <div class="flex" style="margin-top:8px"><label class="btn ghost up">อัปโหลด<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" data-kind="icon" hidden></label><button class="btn bad" data-delimg="icon">ลบ</button></div></div>
+        </div>
+        <div class="mcard wide">
+          <div class="mprev banner" id="prevBanner"><span>ไม่มีแบนเนอร์</span></div>
+          <div class="mside"><b>แบนเนอร์</b><div class="muted small">ภาพแนวนอน แนะนำ 1920×600 ขึ้นในหน้าหลักและหน้า instance</div>
+            <div class="flex" style="margin-top:8px"><label class="btn ghost up">อัปโหลด<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" data-kind="banner" hidden></label><button class="btn bad" data-delimg="banner">ลบ</button></div></div>
+        </div>
+        <div class="mnote muted" id="mediaNote">กด "บันทึก" สร้าง instance ก่อน แล้วอัปโหลดรูปได้</div>
+      </div>
       <label style="display:flex;gap:8px;align-items:center;color:var(--text)"><input type="checkbox" id="f_all" style="width:auto"> ผู้เล่นใน whitelist ทุกคนเห็น instance นี้</label>
       <div id="playerPick"><label>เลือกผู้เล่นที่เห็น instance นี้</label><div class="chips" id="f_players"></div></div>
       <div class="flex" style="margin-top:16px">
@@ -223,7 +248,7 @@ $('addPlayer').onclick = guard(async () => {
 async function loadInstances(){
   instances = await api('/instances');
   $('instRows').innerHTML = instances.map(i => `<tr>
-    <td><b>${esc(i.name)}</b><br><span class="muted">${esc(i.id)}</span></td>
+    <td><div class="flex" style="gap:0">${i.icon_url ? `<img class="thumb" src="${esc(i.icon_url)}">` : '<span class="thumb" style="display:inline-block"></span>'}<div><b>${esc(i.name)}</b><br><span class="muted">${esc(i.id)}</span></div></div></td>
     <td>${esc(i.mc_version)} <span class="tag">${esc(i.loader)} ${esc(i.loader_version)}</span></td>
     <td>${i.file_count} ไฟล์ · ${size(i.total_size)}</td>
     <td>${i.all_players ? 'ทุกคน' : i.players.length + ' คน'}</td>
@@ -240,7 +265,8 @@ function openForm(inst){
   $('f_name').value = inst?.name || ''; $('f_mc').value = inst?.mc_version || '1.20.1';
   $('f_loader').value = inst?.loader || 'forge'; $('f_lv').value = inst?.loader_version || '';
   $('f_ram').value = inst?.ram_mb || 4096; 
-  $('f_icon').value = inst?.icon_url || ''; $('f_desc').value = inst?.description || '';
+  $('f_desc').value = inst?.description || '';
+  renderMedia(inst);
   $('f_all').checked = !!inst?.all_players; $('playerPick').classList.toggle('hide', $('f_all').checked);
   renderPlayerPick(inst?.players || []);
   $('instForm').classList.remove('hide'); $('instForm').scrollIntoView({behavior:'smooth'});
@@ -252,13 +278,17 @@ $('saveInst').onclick = guard(async () => {
   const body = {
     id: $('f_id').value.trim().toLowerCase(), name: $('f_name').value.trim(), mc_version: $('f_mc').value.trim(),
     loader: $('f_loader').value, loader_version: $('f_lv').value.trim(), ram_mb: Number($('f_ram').value),
-    icon_url: $('f_icon').value.trim(), description: $('f_desc').value,
+    description: $('f_desc').value,
     all_players: $('f_all').checked,
     players: [...$('f_players').querySelectorAll('input:checked')].map(c => Number(c.value)),
   };
-  if (editing) await api('/instances/'+editing, { method:'PUT', json: body });
-  else await api('/instances', { method:'POST', json: body });
-  $('instForm').classList.add('hide'); await loadInstances(); toast('บันทึกแล้ว');
+  const cur = instances.find(i => i.id === editing);
+  body.icon_url = cur?.icon_url || ''; body.banner_url = cur?.banner_url || '';
+  if (editing) { await api('/instances/'+editing, { method:'PUT', json: body }); await loadInstances(); $('instForm').classList.add('hide'); toast('บันทึกแล้ว'); }
+  else {
+    await api('/instances', { method:'POST', json: body }); await loadInstances();
+    openForm(instances.find(i => i.id === body.id)); toast('สร้างแล้ว — อัปโหลดไอคอน/แบนเนอร์ได้เลย');
+  }
 });
 $('instRows').onclick = guard(async (e) => {
   const b = e.target.closest('button'); if (!b) return;
@@ -266,6 +296,30 @@ $('instRows').onclick = guard(async (e) => {
   if (b.dataset.files) openFiles(b.dataset.files);
   if (b.dataset.delinst && confirm('ลบ instance และไฟล์ทั้งหมด? ย้อนกลับไม่ได้')) { await api('/instances/'+b.dataset.delinst, {method:'DELETE'}); $('filePanel').classList.add('hide'); await loadInstances(); }
 });
+
+// ---------- รูป ----------
+function setPrev(el, url){ el.classList.toggle('has', !!url); el.style.backgroundImage = url ? `url("${url}")` : ''; }
+function renderMedia(inst){
+  $('mediaBox').classList.toggle('locked', !inst);
+  setPrev($('prevIcon'), inst?.icon_url); setPrev($('prevBanner'), inst?.banner_url);
+}
+$('mediaBox').addEventListener('change', guard(async (e) => {
+  const inp = e.target.closest('input[data-kind]'); if (!inp || !inp.files[0] || !editing) return;
+  const f = inp.files[0], kind = inp.dataset.kind;
+  if (f.size > 5 * 1048576) { inp.value = ''; return toast('รูปใหญ่เกิน 5MB', true); }
+  setPrev(kind === 'icon' ? $('prevIcon') : $('prevBanner'), URL.createObjectURL(f));
+  try {
+    await api(`/instances/${editing}/image?kind=${kind}`, { method:'PUT', body: f, headers:{'Content-Type': f.type} });
+    await loadInstances(); renderMedia(instances.find(i => i.id === editing));
+    toast(kind === 'icon' ? 'อัปโหลดไอคอนแล้ว' : 'อัปโหลดแบนเนอร์แล้ว');
+  } finally { inp.value = ''; }
+}));
+$('mediaBox').addEventListener('click', guard(async (e) => {
+  const b = e.target.closest('button[data-delimg]'); if (!b || !editing) return;
+  if (!confirm('ลบรูปนี้?')) return;
+  await api(`/instances/${editing}/image?kind=${b.dataset.delimg}`, { method:'DELETE' });
+  await loadInstances(); renderMedia(instances.find(i => i.id === editing)); toast('ลบรูปแล้ว');
+}));
 
 // ---------- files ----------
 async function openFiles(id){

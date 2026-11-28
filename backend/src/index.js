@@ -1,0 +1,314 @@
+// Nexia Launcher API — Cloudflare Worker (D1 + R2)
+// ผู้เล่น: ส่ง header  X-Nexia-Name / X-Nexia-Uuid (อ่านจากบัญชีที่ล็อกอินใน Minecraft Launcher)
+// แอดมิน: ส่ง header   Authorization: Bearer <ADMIN_TOKEN>
+
+const CORS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET,POST,PUT,DELETE,OPTIONS',
+  'Access-Control-Allow-Headers': 'Authorization,Content-Type,X-Nexia-Name,X-Nexia-Uuid',
+  'Access-Control-Max-Age': '86400',
+};
+
+const json = (data, status = 200) =>
+  new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json', ...CORS } });
+const err = (msg, status = 400) => json({ error: msg }, status);
+
+const SLUG = /^[a-z0-9][a-z0-9-]{1,40}$/;
+
+function cleanPath(p) {
+  if (!p || typeof p !== 'string') return null;
+  p = p.replace(/\\/g, '/').replace(/^\/+/, '');
+  if (p.length > 300) return null;
+  const parts = p.split('/');
+  if (parts.some((s) => s === '' || s === '.' || s === '..')) return null;
+  if (/[:*?"<>|]/.test(p)) return null;
+  return p;
+}
+
+function safeEqual(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) return false;
+  let r = 0;
+  for (let i = 0; i < a.length; i++) r |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return r === 0;
+}
+
+async function getPlayer(req, env) {
+  const name = decodeURIComponent(req.headers.get('X-Nexia-Name') || '').trim();
+  const uuid = (req.headers.get('X-Nexia-Uuid') || '').replace(/-/g, '').toLowerCase();
+  if (!name && !uuid) return null;
+  return env.DB.prepare(
+    `SELECT id, name FROM players WHERE (uuid != '' AND uuid = ?) OR (uuid = '' AND name = ? COLLATE NOCASE) LIMIT 1`
+  ).bind(uuid, name).first();
+}
+
+// หา UUID จริงจาก Mojang (ชื่อที่แอดมินพิมพ์ → ชื่อ+UUID ที่ถูกต้อง)
+async function mojangProfile(name) {
+  try {
+    const r = await fetch('https://api.mojang.com/users/profiles/minecraft/' + encodeURIComponent(name));
+    if (r.status === 200) { const j = await r.json(); return { name: j.name, uuid: j.id }; }
+    if (r.status === 204 || r.status === 404) return { notFound: true };
+  } catch {}
+  return null; // ติดต่อ Mojang ไม่ได้ → เก็บแค่ชื่อ
+}
+
+async function canAccess(env, player, instanceId) {
+  const row = await env.DB.prepare(
+    `SELECT i.id FROM instances i
+     WHERE i.id = ? AND (i.all_players = 1 OR EXISTS
+       (SELECT 1 FROM instance_players ip WHERE ip.instance_id = i.id AND ip.player_id = ?))`
+  ).bind(instanceId, player.id).first();
+  return !!row;
+}
+
+const INSTANCE_FIELDS = 'id,name,description,mc_version,loader,loader_version,ram_mb,icon_url,version,updated_at';
+
+export default {
+  async fetch(req, env) {
+    if (req.method === 'OPTIONS') return new Response(null, { headers: CORS });
+    const url = new URL(req.url);
+    const parts = url.pathname.replace(/\/+$/, '').split('/').filter(Boolean); // ['api', ...]
+    if (parts[0] !== 'api') return json({ name: 'Nexia Launcher API', ok: true });
+
+    try {
+      if (parts[1] === 'admin') return await admin(req, env, url, parts.slice(2));
+      return await playerApi(req, env, url, parts.slice(1));
+    } catch (e) {
+      return err('server error: ' + (e && e.message ? e.message : e), 500);
+    }
+  },
+};
+
+// ---------------- ผู้เล่น ----------------
+async function playerApi(req, env, url, p) {
+  if (req.method !== 'GET') return err('method not allowed', 405);
+  const player = await getPlayer(req, env);
+  if (!player) return err('NOT_WHITELISTED', 401);
+
+  // GET /api/me
+  if (p[0] === 'me') return json({ name: player.name });
+
+  // GET /api/instances
+  if (p[0] === 'instances' && p.length === 1) {
+    const { results } = await env.DB.prepare(
+      `SELECT ${INSTANCE_FIELDS} FROM instances i
+       WHERE i.all_players = 1 OR EXISTS
+         (SELECT 1 FROM instance_players ip WHERE ip.instance_id = i.id AND ip.player_id = ?)
+       ORDER BY i.name`
+    ).bind(player.id).all();
+    return json({ player: player.name, instances: results });
+  }
+
+  if (p[0] === 'instances' && p[1]) {
+    const id = p[1];
+    if (!(await canAccess(env, player, id))) return err('ไม่มีสิทธิ์เข้า instance นี้', 403);
+
+    // GET /api/instances/:id/manifest
+    if (p[2] === 'manifest') {
+      const inst = await env.DB.prepare(`SELECT ${INSTANCE_FIELDS} FROM instances WHERE id = ?`).bind(id).first();
+      const { results } = await env.DB.prepare(
+        'SELECT path, sha1, size FROM files WHERE instance_id = ? ORDER BY path'
+      ).bind(id).all();
+      return json({ instance: inst, files: results });
+    }
+
+    // GET /api/instances/:id/file?path=mods/x.jar
+    if (p[2] === 'file') {
+      const path = cleanPath(url.searchParams.get('path'));
+      if (!path) return err('path ไม่ถูกต้อง');
+      const key = `${id}/${path}`;
+      // รองรับโหลดต่อ (Range: bytes=start-end)
+      const m = /^bytes=(\d+)-(\d*)$/.exec(req.headers.get('Range') || '');
+      if (m) {
+        const head = await env.FILES.head(key);
+        if (!head) return err('ไม่พบไฟล์', 404);
+        const offset = Number(m[1]);
+        const end = m[2] ? Math.min(Number(m[2]), head.size - 1) : head.size - 1;
+        if (offset >= head.size || end < offset) {
+          return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${head.size}`, ...CORS } });
+        }
+        const part = await env.FILES.get(key, { range: { offset, length: end - offset + 1 } });
+        if (!part) return err('ไม่พบไฟล์', 404);
+        return new Response(part.body, {
+          status: 206,
+          headers: {
+            'Content-Type': 'application/octet-stream',
+            'Content-Length': String(end - offset + 1),
+            'Content-Range': `bytes ${offset}-${end}/${head.size}`,
+            'Accept-Ranges': 'bytes',
+            ...CORS,
+          },
+        });
+      }
+      const obj = await env.FILES.get(key);
+      if (!obj) return err('ไม่พบไฟล์', 404);
+      return new Response(obj.body, {
+        headers: {
+          'Content-Type': 'application/octet-stream',
+          'Content-Length': String(obj.size),
+          'Accept-Ranges': 'bytes',
+          ...CORS,
+        },
+      });
+    }
+  }
+  return err('not found', 404);
+}
+
+// ---------------- แอดมิน ----------------
+async function admin(req, env, url, p) {
+  const auth = req.headers.get('Authorization') || '';
+  const token = auth.startsWith('Bearer ') ? auth.slice(7) : '';
+  if (!env.ADMIN_TOKEN || !safeEqual(token, env.ADMIN_TOKEN)) return err('รหัสแอดมินไม่ถูกต้อง', 401);
+  const m = req.method;
+  const now = Date.now();
+
+  // ---- whitelist ผู้เล่น ----
+  if (p[0] === 'players') {
+    if (m === 'GET' && !p[1]) {
+      const { results } = await env.DB.prepare('SELECT id, name, uuid, note, created_at FROM players ORDER BY created_at DESC').all();
+      return json(results);
+    }
+    if (m === 'POST' && !p[1]) {
+      const body = await req.json();
+      let name = String(body.name || '').trim();
+      if (!/^[A-Za-z0-9_]{3,16}$/.test(name)) return err('ชื่อ Minecraft ต้องเป็น A-Z 0-9 _ ยาว 3-16 ตัว');
+      const prof = await mojangProfile(name);
+      if (prof && prof.notFound) return err('ไม่พบชื่อ ' + name + ' ในระบบ Minecraft (Mojang)');
+      const uuid = prof ? prof.uuid : '';
+      if (prof) name = prof.name;
+      const dup = await env.DB.prepare("SELECT 1 FROM players WHERE name = ? COLLATE NOCASE OR (uuid != '' AND uuid = ?)").bind(name, uuid).first();
+      if (dup) return err(name + ' อยู่ใน whitelist แล้ว');
+      const note = String(body.note || '').trim().slice(0, 200);
+      const r = await env.DB.prepare('INSERT INTO players (name, uuid, note, created_at) VALUES (?, ?, ?, ?)').bind(name, uuid, note, now).run();
+      return json({ id: r.meta.last_row_id, name, uuid, note, verified: !!prof });
+    }
+    if (p[1] && m === 'PUT') {
+      const body = await req.json();
+      const note = String(body.note || '').trim().slice(0, 200);
+      await env.DB.prepare('UPDATE players SET note = ? WHERE id = ?').bind(note, Number(p[1])).run();
+      return json({ ok: true, note });
+    }
+    if (p[1] && m === 'DELETE') {
+      const id = Number(p[1]);
+      await env.DB.batch([
+        env.DB.prepare('DELETE FROM instance_players WHERE player_id = ?').bind(id),
+        env.DB.prepare('DELETE FROM players WHERE id = ?').bind(id),
+      ]);
+      return json({ ok: true });
+    }
+  }
+
+  // ---- instance ----
+  if (p[0] === 'instances') {
+    if (m === 'GET' && !p[1]) {
+      const { results } = await env.DB.prepare(
+        `SELECT i.*, (SELECT COUNT(*) FROM files f WHERE f.instance_id = i.id) AS file_count,
+                (SELECT COALESCE(SUM(size),0) FROM files f WHERE f.instance_id = i.id) AS total_size
+         FROM instances i ORDER BY i.name`
+      ).all();
+      for (const r of results) {
+        const pl = await env.DB.prepare('SELECT player_id FROM instance_players WHERE instance_id = ?').bind(r.id).all();
+        r.players = pl.results.map((x) => x.player_id);
+      }
+      return json(results);
+    }
+
+    if ((m === 'POST' && !p[1]) || (m === 'PUT' && p[1] && !p[2])) {
+      const b = await req.json();
+      const id = m === 'POST' ? String(b.id || '').trim().toLowerCase() : p[1];
+      if (!SLUG.test(id)) return err('ID ต้องเป็น a-z, 0-9, - (2-41 ตัว)');
+      const loader = ['forge', 'fabric', 'vanilla'].includes(b.loader) ? b.loader : null;
+      if (!loader) return err('loader ต้องเป็น forge / fabric / vanilla');
+      if (!/^[0-9a-z.\-_]{3,20}$/i.test(b.mc_version || '')) return err('ใส่เวอร์ชัน Minecraft เช่น 1.20.1');
+      if (loader !== 'vanilla' && !/^[0-9a-z.\-_+]{1,30}$/i.test(b.loader_version || ''))
+        return err('ใส่เวอร์ชัน loader เช่น 47.3.0');
+      const vals = [
+        String(b.name || id).slice(0, 60), String(b.description || '').slice(0, 500), b.mc_version, loader,
+        loader === 'vanilla' ? '' : b.loader_version, Math.min(Math.max(Number(b.ram_mb) || 4096, 1024), 32768),
+        String(b.icon_url || '').slice(0, 500), b.all_players ? 1 : 0, now,
+      ];
+      if (m === 'POST') {
+        const exists = await env.DB.prepare('SELECT 1 FROM instances WHERE id = ?').bind(id).first();
+        if (exists) return err('มี ID นี้แล้ว');
+        await env.DB.prepare(
+          `INSERT INTO instances (name,description,mc_version,loader,loader_version,ram_mb,icon_url,all_players,updated_at,id,version)
+           VALUES (?,?,?,?,?,?,?,?,?,?,1)`
+        ).bind(...vals, id).run();
+      } else {
+        await env.DB.prepare(
+          `UPDATE instances SET name=?,description=?,mc_version=?,loader=?,loader_version=?,ram_mb=?,icon_url=?,all_players=?,updated_at=?,version=version+1
+           WHERE id=?`
+        ).bind(...vals, id).run();
+      }
+      if (Array.isArray(b.players)) await setPlayers(env, id, b.players);
+      return json({ ok: true, id });
+    }
+
+    const id = p[1];
+    if (id && !p[2] && m === 'DELETE') {
+      // ลบไฟล์ใน R2 ทั้งหมดของ instance
+      let cursor;
+      do {
+        const list = await env.FILES.list({ prefix: `${id}/`, cursor });
+        if (list.objects.length) await env.FILES.delete(list.objects.map((o) => o.key));
+        cursor = list.truncated ? list.cursor : undefined;
+      } while (cursor);
+      await env.DB.batch([
+        env.DB.prepare('DELETE FROM files WHERE instance_id = ?').bind(id),
+        env.DB.prepare('DELETE FROM instance_players WHERE instance_id = ?').bind(id),
+        env.DB.prepare('DELETE FROM instances WHERE id = ?').bind(id),
+      ]);
+      return json({ ok: true });
+    }
+
+    if (id && p[2] === 'files' && m === 'GET') {
+      const { results } = await env.DB.prepare(
+        'SELECT path, sha1, size, updated_at FROM files WHERE instance_id = ? ORDER BY path'
+      ).bind(id).all();
+      return json(results);
+    }
+
+    // PUT /api/admin/instances/:id/file?path=..&sha1=..   (body = ไฟล์)
+    if (id && p[2] === 'file' && m === 'PUT') {
+      const inst = await env.DB.prepare('SELECT id FROM instances WHERE id = ?').bind(id).first();
+      if (!inst) return err('ไม่พบ instance', 404);
+      const path = cleanPath(url.searchParams.get('path'));
+      const sha1 = (url.searchParams.get('sha1') || '').toLowerCase();
+      if (!path) return err('path ไม่ถูกต้อง');
+      if (!/^[0-9a-f]{40}$/.test(sha1)) return err('sha1 ไม่ถูกต้อง');
+      const data = await req.arrayBuffer();
+      const real = [...new Uint8Array(await crypto.subtle.digest('SHA-1', data))]
+        .map((b) => b.toString(16).padStart(2, '0')).join('');
+      if (real !== sha1) return err('ไฟล์เสียระหว่างอัปโหลด (sha1 ไม่ตรง) ลองใหม่');
+      await env.FILES.put(`${id}/${path}`, data);
+      await env.DB.batch([
+        env.DB.prepare(
+          `INSERT INTO files (instance_id, path, sha1, size, updated_at) VALUES (?,?,?,?,?)
+           ON CONFLICT(instance_id, path) DO UPDATE SET sha1=excluded.sha1, size=excluded.size, updated_at=excluded.updated_at`
+        ).bind(id, path, sha1, data.byteLength, now),
+        env.DB.prepare('UPDATE instances SET version = version + 1, updated_at = ? WHERE id = ?').bind(now, id),
+      ]);
+      return json({ ok: true, path, size: data.byteLength });
+    }
+
+    if (id && p[2] === 'file' && m === 'DELETE') {
+      const path = cleanPath(url.searchParams.get('path'));
+      if (!path) return err('path ไม่ถูกต้อง');
+      await env.FILES.delete(`${id}/${path}`);
+      await env.DB.batch([
+        env.DB.prepare('DELETE FROM files WHERE instance_id = ? AND path = ?').bind(id, path),
+        env.DB.prepare('UPDATE instances SET version = version + 1, updated_at = ? WHERE id = ?').bind(now, id),
+      ]);
+      return json({ ok: true });
+    }
+  }
+  return err('not found', 404);
+}
+
+async function setPlayers(env, id, players) {
+  const stmts = [env.DB.prepare('DELETE FROM instance_players WHERE instance_id = ?').bind(id)];
+  for (const pid of players.map(Number).filter(Number.isFinite)) {
+    stmts.push(env.DB.prepare('INSERT OR IGNORE INTO instance_players (instance_id, player_id) VALUES (?, ?)').bind(id, pid));
+  }
+  await env.DB.batch(stmts);
+}

@@ -5,7 +5,8 @@ const os = require('os');
 const { spawn } = require('child_process');
 const mc = require('./minecraft');
 const { Presence } = require('./discord');
-const { DISCORD_CLIENT_ID } = require('./config');
+const { DISCORD_CLIENT_ID, DISCORD_LOGO_URL } = require('./config');
+const LOGO = DISCORD_LOGO_URL || 'nexia';
 
 let win;
 const busy = new Set();
@@ -34,8 +35,8 @@ const cap = (x) => (x ? x[0].toUpperCase() + x.slice(1) : '');
 function updatePresence() {
   const inst = (id) => P.insts.get(id);
   const art = (i) => (i?.icon_url
-    ? { largeImageKey: i.icon_url, largeImageText: i.name, smallImageKey: 'nexia', smallImageText: 'Nexia Launcher' }
-    : { largeImageKey: 'nexia', largeImageText: i ? i.name : 'Nexia Launcher' });
+    ? { largeImageKey: i.icon_url, largeImageText: i.name, smallImageKey: LOGO, smallImageText: 'Nexia Launcher' }
+    : { largeImageKey: LOGO, largeImageText: i ? i.name : 'Nexia Launcher' });
   let a;
   if (P.playing && inst(P.playing.id)) {
     const i = inst(P.playing.id);

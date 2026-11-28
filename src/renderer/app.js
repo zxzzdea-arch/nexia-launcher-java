@@ -37,18 +37,21 @@ function status(text, state) { $('sbText').textContent = text; $('sbDot').classN
 function hash(s) { let h = 2166136261; for (const c of String(s)) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; }
 function artEl(inst, cls = 'art') {
   const d = document.createElement('div');
-  if (inst.icon_url) {
-    d.className = cls; const img = new Image(); img.src = inst.icon_url;
-    img.style.filter = 'grayscale(.2) blur(18px) brightness(.55)'; img.style.transform = 'scale(1.3)';
-    img.onerror = () => { img.remove(); d.classList.add('gen'); paint(); };
-    d.append(img);
-  } else { d.className = cls + ' gen'; paint(); }
-  function paint() {
+  const gen = () => {
+    d.classList.add('gen');
     const h = hash(inst.id);
     d.style.setProperty('--ang', (h % 4) * 45 + 25 + 'deg');
     d.style.setProperty('--x', 55 + (h % 40) + '%'); d.style.setProperty('--y', 10 + ((h >> 5) % 50) + '%');
     const g = document.createElement('div'); g.className = 'glyph'; g.textContent = (inst.name || '?')[0].toUpperCase(); d.append(g);
-  }
+  };
+  d.className = cls;
+  const src = inst.banner_url || inst.icon_url;
+  if (src) {
+    const img = new Image(); img.src = src;
+    if (!inst.banner_url) { img.style.filter = 'grayscale(.2) blur(18px) brightness(.55)'; img.style.transform = 'scale(1.3)'; } // ไม่มีแบนเนอร์ → ใช้ไอคอนเบลอแทน
+    img.onerror = () => { img.remove(); gen(); };
+    d.append(img);
+  } else gen();
   return d;
 }
 function iconEl(inst, cls = 'instIcon') {

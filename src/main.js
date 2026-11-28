@@ -4,12 +4,15 @@ const fs = require('fs');
 const os = require('os');
 const { spawn } = require('child_process');
 const mc = require('./minecraft');
+const game = require('./game');
+const auth = require('./auth');
 const { Presence } = require('./discord');
 const { DISCORD_CLIENT_ID, DISCORD_LOGO_URL } = require('./config');
 const LOGO = DISCORD_LOGO_URL || 'nexia';
 
 let win;
 const busy = new Set();
+const games = new Map(); // id → { child, since }
 const launcherLog = [];
 
 // ---------- settings ----------
@@ -68,7 +71,7 @@ function listJavaCmdlines() {
   });
 }
 async function watchGame() {
-  if (watching) return; watching = true;
+  if (watching || games.size) return; watching = true;
   try {
     const lines = (await listJavaCmdlines()).map((l) => l.toLowerCase().replace(/\//g, '\\'));
     let found = null;
@@ -120,7 +123,7 @@ app.whenReady().then(() => {
     } catch {}
   }
 });
-app.on('window-all-closed', () => app.quit());
+app.on('window-all-closed', () => { for (const g of games.values()) { try { g.child.stdout.destroy(); g.child.stderr.destroy(); g.child.unref(); } catch {} } app.quit(); });
 app.on('before-quit', () => { rpc.stop(); });
 
 // ---------- window ----------
@@ -156,25 +159,15 @@ ipcMain.handle('open:path', (_e, p) => {
   shell.openPath(target);
 });
 
-// ---------- account (อ่านจาก Minecraft Launcher) ----------
-async function currentAccount() {
-  const list = await mc.readAccounts();
-  const pick = readSettings().accountUuid;
-  return (pick && list.find((a) => a.uuid === pick)) || null; // ต้องกดเข้าสู่ระบบที่หน้าแรกก่อน
-}
-ipcMain.handle('account:get', async () => {
-  const accounts = await mc.readAccounts();
-  const cur = await currentAccount();
-  return { accounts, current: cur };
+// ---------- account (ล็อกอิน Microsoft ในตัว Nexia) ----------
+async function currentAccount() { return auth.readAccount(); }
+ipcMain.handle('account:get', async () => ({ current: auth.readAccount() }));
+ipcMain.handle('account:login', async () => {
+  const a = await auth.login(win);
+  log('เข้าสู่ระบบเป็น ' + a.name, 'ok');
+  return a;
 });
-ipcMain.handle('account:select', async (_e, uuid) => {
-  const a = (await mc.readAccounts()).find((x) => x.uuid === uuid);
-  if (!a) throw new Error('ไม่พบบัญชีนี้ใน Minecraft Launcher');
-  writeSettings({ ...readSettings(), accountUuid: uuid });
-  log('เข้าสู่ระบบเป็น ' + a.name);
-});
-ipcMain.handle('account:logout', () => { const s = readSettings(); delete s.accountUuid; writeSettings(s); log('ออกจากระบบ'); });
-ipcMain.handle('mc:openLauncher', () => mc.openOfficialLauncher());
+ipcMain.handle('account:logout', () => { auth.logout(); log('ออกจากระบบ'); });
 
 // ---------- instances ----------
 ipcMain.handle('instances:list', async () => {
@@ -202,26 +195,81 @@ ipcMain.handle('instances:list', async () => {
 
 ipcMain.handle('instances:manifest', async (_e, id) => mc.api(await currentAccount(), `/instances/${encodeURIComponent(id)}/manifest`));
 
+function setPlaying(id) {
+  P.playing = id ? { id, since: Date.now() } : null;
+  win?.webContents.send('game:running', id);
+  updatePresence();
+}
+
 ipcMain.handle('instances:play', async (_e, id) => {
   if (busy.has(id)) return;
+  if (games.size) throw new Error('มีเกมเปิดอยู่แล้ว — ปิดเกมเดิมก่อน');
   busy.add(id);
   const s = getSettings();
+  const progress = (p) => {
+    win?.webContents.send('progress', { id, ...p });
+    const pct = typeof p.percent === 'number' ? Math.floor(p.percent * 10) * 10 : null; // ทีละ 10% กัน rate limit
+    if (!P.prep || P.prep.pct !== pct) { P.prep = { id, pct }; updatePresence(); }
+    if (p.text && !['download', 'loader'].includes(p.stage)) log(p.text, 'info', id);
+  };
+  const L = (line, level) => log(line, level, id);
   try {
     log(`── เริ่มเตรียม ${id} ──`, 'info', id);
-    await mc.prepareAndPlay(await currentAccount(), id, {
-      ramMb: s.ramOverrides[id] || s.defaultRam || 0,
-      javaPath: s.javaPath,
-      extraArgs: s.javaArgs,
-      progress: (p) => {
-        win?.webContents.send('progress', { id, ...p });
-        const pct = typeof p.percent === 'number' ? Math.floor(p.percent * 10) * 10 : null; // ทีละ 10% กัน rate limit
-        if (!P.prep || P.prep.pct !== pct) { P.prep = { id, pct }; updatePresence(); }
-        if (p.text && p.stage !== 'download') log(p.text, 'info', id);
-      },
-      log: (line, level) => log(line, level, id),
+    progress({ stage: 'auth', text: 'กำลังยืนยันบัญชี Microsoft...' });
+    let sess;
+    try { sess = await auth.session(); }
+    catch (e) { if (/LOGIN_REQUIRED/.test(e.message)) throw new Error('LOGIN_REQUIRED'); throw e; }
+    const acc = { name: sess.name, uuid: sess.uuid };
+    progress({ stage: 'fetch', text: 'กำลังดึงข้อมูลจากเซิร์ฟเวอร์...' });
+    const { instance, files } = await mc.api(acc, `/instances/${encodeURIComponent(id)}/manifest`);
+    L(`${instance.name}: Minecraft ${instance.mc_version} ${instance.loader} ${instance.loader_version || ''} · ${files.length} ไฟล์ · v${instance.version}`);
+    const n = await mc.syncFiles(acc, instance, files, progress, L);
+    if (n) L(`อัปเดตไฟล์ instance ${n} ไฟล์`, 'ok');
+    const gameDir = mc.instanceDir(id);
+    const { child } = await game.launch({
+      inst: instance, gameDir, auth: sess.mc.mclc(), appVersion: app.getVersion(),
+      ramMb: s.ramOverrides[id] || s.defaultRam || instance.ram_mb,
+      javaPath: s.javaPath, extraArgs: s.javaArgs, progress, log: L,
     });
-    log('✓ เปิด Minecraft Launcher แล้ว', 'ok', id);
-    if (s.minimizeOnPlay) setTimeout(() => win?.minimize(), 1200);
+    const since = Date.now();
+    games.set(id, { child, since });
+    const stPath = path.join(gameDir, '.nexia-state.json');
+    try { const st = JSON.parse(fs.readFileSync(stPath, 'utf8')); st.lastPlayed = since; fs.writeFileSync(stPath, JSON.stringify(st, null, 2)); } catch {}
+
+    // เก็บ output ท้าย ๆ ไว้ดูตอนแครช + ส่ง error เข้า log
+    const tailLines = [];
+    const SECRET = /accessToken|access_token|--uuid|Bearer\s/i;
+    let buf = '';
+    const onData = (d) => {
+      buf += d.toString('utf8');
+      const lines = buf.split(/\r?\n/); buf = lines.pop();
+      for (const l of lines) {
+        if (!l.trim() || SECRET.test(l)) continue;
+        tailLines.push(l); if (tailLines.length > 80) tailLines.shift();
+        win?.webContents.send('gameout', { id, line: l });
+        if (/\b(ERROR|FATAL)\b|Exception|Caused by|Mixin apply failed|Missing or unsupported mandatory/i.test(l)) log('[game] ' + l.slice(0, 400), 'error', id);
+      }
+    };
+    child.stdout.on('data', onData); child.stderr.on('data', onData);
+    child.once('close', (code) => {
+      games.delete(id);
+      const secs = Math.round((Date.now() - since) / 1000);
+      if (code === 0) log(`เกมปิดแล้ว (เล่น ${Math.floor(secs / 60)} นาที)`, 'ok', id);
+      else {
+        const c = game.crashInfo(gameDir, since);
+        log(`✗ เกมปิดตัวผิดปกติ (exit code ${code}) หลังเปิด ${secs} วิ`, 'error', id);
+        if (c.description) log('สาเหตุ: ' + c.description + (c.cause ? ' — ' + c.cause : ''), 'error', id);
+        if (c.report) log('Crash report: ' + c.report, 'warn', id);
+        if (c.hs) log('Java แครช: ' + c.hs, 'warn', id);
+        if (!c.report) tailLines.slice(-25).forEach((l) => log('  ' + l.slice(0, 300), 'warn', id));
+        win?.webContents.send('game:crash', { id, code, description: c.description || '', report: c.report || '' });
+        if (win?.isMinimized()) win.restore();
+      }
+      setPlaying(null);
+    });
+    setPlaying(id);
+    log('✓ เปิด Minecraft แล้ว — Forge โหลดมอดอาจใช้เวลา 1-3 นาที', 'ok', id);
+    if (s.minimizeOnPlay) setTimeout(() => win?.minimize(), 2500);
   } catch (e) {
     log('✗ ' + e.message, 'error', id);
     throw e;
@@ -229,6 +277,16 @@ ipcMain.handle('instances:play', async (_e, id) => {
     busy.delete(id);
     P.prep = null; updatePresence();
   }
+});
+ipcMain.handle('game:kill', (_e, id) => {
+  const g = games.get(id); if (!g) return false;
+  try { spawn('taskkill', ['/PID', String(g.child.pid), '/T', '/F'], { windowsHide: true }); } catch { g.child.kill(); }
+  log('สั่งปิดเกม', 'warn', id);
+  return true;
+});
+ipcMain.handle('open:crash', (_e, id) => {
+  const d = path.join(mc.instanceDir(id), 'crash-reports');
+  fs.mkdirSync(d, { recursive: true }); shell.openPath(d);
 });
 
 ipcMain.on('presence:view', (_e, v) => { P.view = v.view; P.id = v.id || null; updatePresence(); });

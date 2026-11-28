@@ -1,17 +1,14 @@
-// ส่วนติดตั้ง: ซิงก์ไฟล์จาก database, ติดตั้ง Forge/Fabric, เพิ่มโปรไฟล์เข้า Minecraft Launcher ตัวจริง
+// API ของ Nexia + ซิงก์ไฟล์ instance จาก database (โหลดต่อ/ลองใหม่/เช็ก SHA1)
 const fs = require('fs');
 const fsp = fs.promises;
 const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
-const { spawn } = require('child_process');
 const { Readable } = require('stream');
 const { pipeline } = require('stream/promises');
 const { API_URL, MANAGED_DIRS, PARALLEL_DOWNLOADS } = require('./config');
 
 const APPDATA = process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming');
-const LOCALAPPDATA = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
-const MC_DIR = path.join(APPDATA, '.minecraft');
 const NEXIA_DIR = path.join(APPDATA, '.nexia');
 const INSTANCES_DIR = path.join(NEXIA_DIR, 'instances');
 
@@ -161,25 +158,6 @@ async function walk(dir, base = dir, out = []) {
   return out;
 }
 
-// ---------------- บัญชีจาก Minecraft Launcher ----------------
-// อ่านแค่ชื่อกับ UUID ของบัญชีที่ล็อกอินไว้ (ไม่แตะ token ใด ๆ)
-async function readAccounts() {
-  const files = ['launcher_accounts_microsoft_store.json', 'launcher_accounts.json'];
-  const out = new Map();
-  for (const f of files) {
-    const j = await readJson(path.join(MC_DIR, f), null);
-    if (!j || !j.accounts) continue;
-    for (const [localId, a] of Object.entries(j.accounts)) {
-      const prof = a.minecraftProfile;
-      if (!prof || !prof.name || !prof.id) continue;
-      const uuid = String(prof.id).replace(/-/g, '').toLowerCase();
-      const prev = out.get(uuid);
-      out.set(uuid, { name: prof.name, uuid, active: (prev && prev.active) || j.activeAccountLocalId === localId });
-    }
-  }
-  return [...out.values()].sort((a, b) => b.active - a.active);
-}
-
 // ---------------- สถานะเครื่อง ----------------
 async function localState(id) {
   return readJson(path.join(instanceDir(id), '.nexia-state.json'), { version: 0, files: {} });
@@ -272,171 +250,4 @@ async function syncFiles(acc, inst, files, progress, log = () => {}) {
   return need.length;
 }
 
-// ---------------- Java (ใช้ตัวที่มากับ Minecraft Launcher) ----------------
-async function findJava() {
-  const roots = [
-    path.join(MC_DIR, 'runtime'),
-    path.join(LOCALAPPDATA, 'Packages', 'Microsoft.4297127D64EC6_8wekyb3d8bbwe', 'LocalCache', 'Local', 'runtime'),
-    'C:\\Program Files (x86)\\Minecraft Launcher\\runtime',
-  ];
-  const prefer = ['java-runtime-gamma', 'java-runtime-delta', 'java-runtime-beta', 'java-runtime-alpha'];
-  for (const root of roots) {
-    for (const name of prefer) {
-      const files = await walk(path.join(root, name)).catch(() => []);
-      const j = files.find((f) => /(^|\/)bin\/java\.exe$/i.test(f));
-      if (j) return path.join(root, name, j);
-    }
-  }
-  if (process.env.JAVA_HOME) {
-    const j = path.join(process.env.JAVA_HOME, 'bin', 'java.exe');
-    if (fs.existsSync(j)) return j;
-  }
-  return 'java'; // หวังว่าจะมีใน PATH
-}
-
-function run(cmd, args, cwd, onLine) {
-  return new Promise((resolve, reject) => {
-    const p = spawn(cmd, args, { cwd, windowsHide: true });
-    const feed = (d) => String(d).split(/\r?\n/).filter(Boolean).forEach(onLine);
-    p.stdout.on('data', feed); p.stderr.on('data', feed);
-    p.on('error', reject);
-    p.on('close', (code) => (code === 0 ? resolve() : reject(new Error('ตัวติดตั้งจบด้วย code ' + code))));
-  });
-}
-
-// ---------------- ติดตั้ง loader ----------------
-async function ensureLauncherProfiles() {
-  const f = path.join(MC_DIR, 'launcher_profiles.json');
-  if (!fs.existsSync(f)) {
-    throw new Error('ยังไม่พบ Minecraft Launcher ตัวจริง — เปิด Minecraft Launcher แล้วล็อกอินสักครั้งก่อน');
-  }
-  return f;
-}
-
-async function installLoader(inst, progress, javaPath, log = () => {}) {
-  const mc = inst.mc_version;
-  if (inst.loader === 'vanilla') return mc;
-
-  if (inst.loader === 'fabric') {
-    const id = `fabric-loader-${inst.loader_version}-${mc}`;
-    const file = path.join(MC_DIR, 'versions', id, `${id}.json`);
-    if (fs.existsSync(file)) return id;
-    progress({ stage: 'loader', text: `กำลังติดตั้ง Fabric ${inst.loader_version}...` });
-    const tmp = path.join(NEXIA_DIR, 'cache', `fabric-${mc}-${inst.loader_version}.json`);
-    try {
-      await download(`https://meta.fabricmc.net/v2/versions/loader/${mc}/${inst.loader_version}/profile/json`, tmp, {}, { label: 'Fabric profile', log });
-    } catch (e) { throw new Error('ติดตั้ง Fabric ไม่สำเร็จ: ' + e.message.replace(/^.*?: /, '')); }
-    let json; try { json = JSON.parse(await fsp.readFile(tmp, 'utf8')); } catch { await fsp.rm(tmp, { force: true }); throw new Error('ข้อมูล Fabric เสีย ลองใหม่อีกครั้ง'); }
-    await writeJson(file, json);
-    return json.id || id;
-  }
-
-  if (inst.loader === 'forge') {
-    const id = `${mc}-forge-${inst.loader_version}`;
-    if (fs.existsSync(path.join(MC_DIR, 'versions', id, `${id}.json`))) return id;
-    await ensureLauncherProfiles();
-    progress({ stage: 'loader', text: `กำลังโหลด Forge ${inst.loader_version}...` });
-    const full = `${mc}-${inst.loader_version}`;
-    const jar = path.join(NEXIA_DIR, 'cache', `forge-${full}-installer.jar`);
-    if (!fs.existsSync(jar)) {
-      await download(`https://maven.minecraftforge.net/net/minecraftforge/forge/${full}/forge-${full}-installer.jar`, jar, {}, {
-        label: 'Forge installer', log,
-        onBytes: (n) => progress({ stage: 'loader', text: `กำลังโหลด Forge ${inst.loader_version}... ${(n / 1048576).toFixed(1)} MB` }),
-      });
-    }
-    const java = javaPath || (await findJava());
-    log('ใช้ Java: ' + java);
-    progress({ stage: 'loader', text: 'กำลังติดตั้ง Forge (ครั้งแรกใช้เวลา 1-3 นาที)...' });
-    const onLine = (line) => { progress({ stage: 'loader', text: 'Forge: ' + line.slice(0, 90) }); log('[forge] ' + line); };
-    try {
-      await run(java, ['-jar', jar, '--installClient', MC_DIR], path.dirname(jar), onLine);
-    } catch (e) {
-      // ตัวติดตั้ง Forge โหลด library จากเน็ตเอง — เน็ตหลุดก็พังได้ → ลองอีก 1 ครั้ง (ไฟล์ที่โหลดแล้วจะไม่โหลดซ้ำ)
-      log('⚠ ติดตั้ง Forge ไม่สำเร็จ (' + e.message + ') ลองใหม่อีกครั้ง...', 'warn');
-      await sleep(3000);
-      try { await run(java, ['-jar', jar, '--installClient', MC_DIR], path.dirname(jar), onLine); }
-      catch (e2) { await fsp.rm(jar, { force: true }); throw new Error('ติดตั้ง Forge ไม่สำเร็จ — เช็กอินเทอร์เน็ตแล้วกดอีกครั้ง (' + e2.message + ')'); }
-    }
-    if (!fs.existsSync(path.join(MC_DIR, 'versions', id, `${id}.json`))) throw new Error('ติดตั้ง Forge ไม่สำเร็จ');
-    return id;
-  }
-  throw new Error('ไม่รู้จัก loader: ' + inst.loader);
-}
-
-// ---------------- เพิ่มโปรไฟล์เข้า Minecraft Launcher ----------------
-async function writeProfile(inst, versionId, opts = {}) {
-  const f = await ensureLauncherProfiles();
-  const data = await readJson(f, { profiles: {} });
-  data.profiles = data.profiles || {};
-  const now = new Date().toISOString();
-  const keyName = `nexia-${inst.id}`;
-  const old = data.profiles[keyName] || {};
-  const ram = Number(opts.ramMb) || inst.ram_mb;
-  const profile = {
-    ...old,
-    name: `Nexia • ${inst.name}`,
-    type: 'custom',
-    created: old.created || now,
-    lastUsed: now, // ใหม่สุด = ถูกเลือกไว้ตอนเปิด Launcher
-    lastVersionId: versionId,
-    gameDir: instanceDir(inst.id),
-    icon: old.icon || 'Furnace',
-    javaArgs: [`-Xmx${ram}M`, `-Xms${Math.min(1024, ram)}M`, '-XX:+UseG1GC', '-XX:+UnlockExperimentalVMOptions',
-      '-XX:G1NewSizePercent=20', '-XX:MaxGCPauseMillis=50', opts.extraArgs || ''].join(' ').trim(),
-  };
-  if (opts.javaPath) profile.javaDir = opts.javaPath; else delete profile.javaDir;
-  data.profiles[keyName] = profile;
-  await writeJson(f, data);
-  return ram;
-}
-
-// ---------------- เปิด Minecraft Launcher ----------------
-function openOfficialLauncher() {
-  const exes = [
-    'C:\\Program Files (x86)\\Minecraft Launcher\\MinecraftLauncher.exe',
-    'C:\\Program Files\\Minecraft Launcher\\MinecraftLauncher.exe',
-    path.join(LOCALAPPDATA, 'Programs', 'Minecraft Launcher', 'MinecraftLauncher.exe'),
-  ];
-  const exe = exes.find((e) => fs.existsSync(e));
-  if (exe) {
-    spawn(exe, [], { detached: true, stdio: 'ignore' }).unref();
-  } else {
-    // เวอร์ชัน Microsoft Store / Xbox app
-    spawn('explorer.exe', ['shell:AppsFolder\\Microsoft.4297127D64EC6_8wekyb3d8bbwe!Minecraft'], { detached: true, stdio: 'ignore' }).unref();
-  }
-}
-
-function isOfficialLauncherRunning() {
-  return new Promise((resolve) => {
-    const p = spawn('tasklist', ['/NH', '/FO', 'CSV'], { windowsHide: true });
-    let out = '';
-    p.stdout.on('data', (d) => (out += d));
-    p.on('close', () => resolve(/"(Minecraft|MinecraftLauncher)\.exe"/i.test(out)));
-    p.on('error', () => resolve(false));
-  });
-}
-
-// ---------------- ขั้นตอนหลัก: กด "เล่น" ----------------
-async function prepareAndPlay(acc, id, opts = {}) {
-  const progress = opts.progress || (() => {});
-  const log = opts.log || (() => {});
-  progress({ stage: 'fetch', text: 'กำลังดึงข้อมูลจากเซิร์ฟเวอร์...' });
-  const { instance, files } = await api(acc, `/instances/${encodeURIComponent(id)}/manifest`);
-  log(`${instance.name}: Minecraft ${instance.mc_version} ${instance.loader} ${instance.loader_version || ''} · ${files.length} ไฟล์ · v${instance.version}`);
-  await ensureLauncherProfiles();
-  if (await isOfficialLauncherRunning()) {
-    throw new Error('ปิด Minecraft Launcher ตัวจริงก่อน แล้วกดอีกครั้ง (ไม่งั้นมันจะเขียนทับโปรไฟล์)');
-  }
-  const versionId = await installLoader(instance, progress, opts.javaPath, log);
-  log('เวอร์ชันที่ใช้: ' + versionId);
-  const n = await syncFiles(acc, instance, files, progress, log);
-  const ram = await writeProfile(instance, versionId, opts);
-  log(`เขียนโปรไฟล์ "Nexia • ${instance.name}" (RAM ${ram} MB)`);
-  const statePath = path.join(instanceDir(id), '.nexia-state.json');
-  const st = await readJson(statePath, {});
-  await writeJson(statePath, { ...st, lastPlayed: Date.now() });
-  progress({ stage: 'done', text: n ? `อัปเดต ${n} ไฟล์แล้ว กำลังเปิด Minecraft Launcher...` : 'ไฟล์ล่าสุดแล้ว กำลังเปิด Minecraft Launcher...', percent: 1 });
-  openOfficialLauncher();
-}
-
-module.exports = { download, readAccounts, openOfficialLauncher, syncFiles, installLoader, api, localState, prepareAndPlay, instanceDir, MC_DIR };
+module.exports = { download, syncFiles, api, localState, instanceDir, NEXIA_DIR };

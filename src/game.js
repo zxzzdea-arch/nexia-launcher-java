@@ -1,0 +1,415 @@
+// ตัวเปิดเกมของ Nexia เอง — ติดตั้ง Java / Minecraft / Forge / Fabric แล้วเปิดเกมตรง ๆ
+// ทำงานแบบเดียวกับ Minecraft Launcher ตัวจริง (อ่าน version json, ใช้ jvm args ของ Forge ครบ)
+const fs = require('fs');
+const fsp = fs.promises;
+const path = require('path');
+const os = require('os');
+const { spawn } = require('child_process');
+const AdmZip = require('adm-zip');
+const { download } = require('./minecraft');
+
+const APPDATA = process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming');
+const NEXIA_DIR = path.join(APPDATA, '.nexia');
+const ROOT = path.join(NEXIA_DIR, 'minecraft');          // versions / libraries / assets ของ Nexia (แยกจาก .minecraft)
+const RUNTIME = path.join(NEXIA_DIR, 'runtime');
+const CACHE = path.join(NEXIA_DIR, 'cache');
+
+const MANIFEST = 'https://piston-meta.mojang.com/mc/game/version_manifest_v2.json';
+const JAVA_ALL = 'https://launchermeta.mojang.com/v1/products/java-runtime/2ec0cc96c44e5a76b9c8b7c39df7210883d12871/all.json';
+const LIB_URL = 'https://libraries.minecraft.net/';
+const ASSET_URL = 'https://resources.download.minecraft.net/';
+const OS_ARCH = process.arch === 'ia32' ? 'x86' : 'x64';
+
+const readJson = async (f, fb = null) => { try { return JSON.parse(await fsp.readFile(f, 'utf8')); } catch { return fb; } };
+const writeJson = async (f, d) => { await fsp.mkdir(path.dirname(f), { recursive: true }); await fsp.writeFile(f + '.tmp', JSON.stringify(d)); await fsp.rename(f + '.tmp', f); };
+const exists = (f) => fs.existsSync(f);
+const size = async (f) => { try { return (await fsp.stat(f)).size; } catch { return -1; } };
+
+async function getJson(url, cacheFile, log) {
+  try {
+    const r = await fetch(url, { signal: AbortSignal.timeout(20000) });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const j = await r.json();
+    if (cacheFile) await writeJson(cacheFile, j);
+    return j;
+  } catch (e) {
+    const c = cacheFile && (await readJson(cacheFile));
+    if (c) { log?.('ออฟไลน์ — ใช้ข้อมูลที่เคยโหลดไว้: ' + path.basename(cacheFile), 'warn'); return c; }
+    throw new Error('โหลดข้อมูลจาก Mojang ไม่ได้ (' + (e.message || e) + ')');
+  }
+}
+
+// โหลดหลายไฟล์พร้อมกัน — ไฟล์ที่มีอยู่แล้วและขนาดตรงจะข้าม
+async function fetchAll(label, jobs, progress, log, n = 16) {
+  const need = [];
+  for (const j of jobs) {
+    const s = await size(j.dest);
+    if (s >= 0 && (j.size == null || s === j.size)) continue;
+    need.push(j);
+  }
+  if (!need.length) return 0;
+  const total = need.reduce((a, j) => a + (j.size || 0), 0);
+  log(`${label}: ต้องโหลด ${need.length} ไฟล์ (${(total / 1048576).toFixed(1)} MB)`);
+  let done = 0, bytes = 0, last = 0;
+  const failed = [];
+  const tick = () => {
+    const now = Date.now(); if (now - last < 150) return; last = now;
+    progress({ stage: 'download', text: `${label} ${done}/${need.length}`, percent: total ? Math.min(1, bytes / total) : done / need.length });
+  };
+  const q = [...need];
+  await Promise.all(Array.from({ length: Math.min(n, q.length) }, async () => {
+    while (q.length) {
+      const j = q.shift();
+      let got = 0;
+      try {
+        await download(j.url, j.dest, {}, { size: j.size, sha1: j.sha1, log, label: path.basename(j.dest), onBytes: (b) => { bytes += b - got; got = b; tick(); } });
+        done++; tick();
+      } catch (e) { bytes -= got; failed.push(j); log('✗ ' + e.message, 'error'); }
+    }
+  }));
+  if (failed.length) throw new Error(`${label}: โหลดไม่สำเร็จ ${failed.length} ไฟล์ — กดเล่นอีกครั้งเพื่อโหลดต่อ`);
+  return need.length;
+}
+
+// ---------------- rules ----------------
+function allowed(rules) {
+  if (!rules || !rules.length) return true;
+  let ok = false;
+  for (const r of rules) {
+    let match = true;
+    if (r.features) match = false; // ไม่ใช้ demo / quick play / custom resolution
+    if (r.os) {
+      if (r.os.name && r.os.name !== 'windows') match = false;
+      if (r.os.arch && r.os.arch !== OS_ARCH) match = false;
+      if (r.os.version) { try { if (!new RegExp(r.os.version).test(os.release())) match = false; } catch {} }
+    }
+    if (match) ok = r.action === 'allow';
+  }
+  return ok;
+}
+
+// maven "g:a:v[:classifier][@ext]" → path
+function mavenPath(name) {
+  let [coords, ext = 'jar'] = name.split('@');
+  const [g, a, v, c] = coords.split(':');
+  return `${g.replace(/\./g, '/')}/${a}/${v}/${a}-${v}${c ? '-' + c : ''}.${ext}`;
+}
+const libKey = (name) => { const p = name.split('@')[0].split(':'); return [p[0], p[1], p[3] || ''].join(':'); };
+
+// ---------------- Java ----------------
+async function ensureJava(component, progress, log) {
+  component = component || 'jre-legacy';
+  const base = path.join(RUNTIME, component);
+  const javaw = path.join(base, 'bin', 'javaw.exe');
+  const java = path.join(base, 'bin', 'java.exe');
+  const mark = path.join(base, '.nexia-ok');
+  progress({ stage: 'java', text: `กำลังตรวจ Java (${component})...` });
+  let all;
+  try { all = await getJson(JAVA_ALL, path.join(CACHE, 'java-all.json'), log); }
+  catch (e) { if (exists(javaw)) return { javaw, java }; throw e; }
+  const plat = OS_ARCH === 'x86' ? 'windows-x86' : 'windows-x64';
+  const entry = all[plat]?.[component]?.[0];
+  if (!entry) { if (exists(javaw)) return { javaw, java }; throw new Error('ไม่พบ Java ' + component + ' สำหรับ Windows'); }
+  if (exists(javaw) && (await fsp.readFile(mark, 'utf8').catch(() => '')) === entry.manifest.sha1) return { javaw, java };
+  const man = await getJson(entry.manifest.url, path.join(CACHE, `java-${component}.json`), log);
+  const jobs = [];
+  for (const [p, f] of Object.entries(man.files)) {
+    if (f.type !== 'file') continue;
+    const dest = path.resolve(base, p);
+    if (!dest.startsWith(path.resolve(base) + path.sep)) continue;
+    jobs.push({ url: f.downloads.raw.url, dest, sha1: f.downloads.raw.sha1, size: f.downloads.raw.size });
+  }
+  await fetchAll('Java ' + (entry.version?.name || component), jobs, progress, log);
+  await fsp.writeFile(mark, entry.manifest.sha1);
+  return { javaw, java };
+}
+
+// ---------------- versions ----------------
+async function ensureVanilla(mc, log) {
+  const file = path.join(ROOT, 'versions', mc, mc + '.json');
+  const have = await readJson(file);
+  if (have) return have;
+  const m = await getJson(MANIFEST, path.join(CACHE, 'version_manifest_v2.json'), log);
+  const v = m.versions.find((x) => x.id === mc);
+  if (!v) throw new Error('ไม่พบ Minecraft ' + mc);
+  const j = await getJson(v.url, null, log);
+  await writeJson(file, j);
+  return j;
+}
+
+async function readVersion(id) {
+  const v = await readJson(path.join(ROOT, 'versions', id, id + '.json'));
+  if (!v) throw new Error('ไม่พบไฟล์เวอร์ชัน ' + id);
+  if (!v.inheritsFrom) return { ...v, jarFrom: v.id };
+  const p = await readVersion(v.inheritsFrom);
+  return {
+    ...p, ...v,
+    libraries: [...(v.libraries || []), ...(p.libraries || [])],
+    arguments: (v.arguments || p.arguments) ? {
+      game: [...(p.arguments?.game || []), ...(v.arguments?.game || [])],
+      jvm: [...(p.arguments?.jvm || []), ...(v.arguments?.jvm || [])],
+    } : undefined,
+    minecraftArguments: v.minecraftArguments || p.minecraftArguments,
+    assetIndex: v.assetIndex || p.assetIndex, assets: v.assets || p.assets,
+    downloads: p.downloads || v.downloads, logging: v.logging || p.logging,
+    javaVersion: v.javaVersion || p.javaVersion, jarFrom: p.jarFrom,
+  };
+}
+
+async function clientJar(mc, vjson, progress, log) {
+  const jar = path.join(ROOT, 'versions', mc, mc + '.jar');
+  const c = vjson.downloads?.client;
+  if (c) await fetchAll('Minecraft ' + mc, [{ url: c.url, dest: jar, sha1: c.sha1, size: c.size }], progress, log);
+  return jar;
+}
+
+function run(cmd, args, cwd, onLine) {
+  return new Promise((resolve, reject) => {
+    const p = spawn(cmd, args, { cwd, windowsHide: true });
+    const feed = (d) => String(d).split(/\r?\n/).filter(Boolean).forEach(onLine);
+    p.stdout.on('data', feed); p.stderr.on('data', feed);
+    p.on('error', reject);
+    p.on('close', (code) => (code === 0 ? resolve() : reject(new Error('ตัวติดตั้งจบด้วย code ' + code))));
+  });
+}
+
+// ติดตั้ง loader แล้วคืน id ของเวอร์ชันที่จะเปิด
+async function ensureLoader(inst, progress, log) {
+  const mc = inst.mc_version;
+  const vanilla = await ensureVanilla(mc, log);
+  const jar = await clientJar(mc, vanilla, progress, log);
+  if (inst.loader === 'vanilla' || !inst.loader) return mc;
+  const lv = inst.loader_version;
+  if (!lv) throw new Error('instance นี้ยังไม่ได้ตั้งเวอร์ชันของ ' + inst.loader);
+
+  if (inst.loader === 'fabric') {
+    const id = `fabric-loader-${lv}-${mc}`;
+    const file = path.join(ROOT, 'versions', id, id + '.json');
+    if (exists(file)) return id;
+    progress({ stage: 'loader', text: `กำลังติดตั้ง Fabric ${lv}...` });
+    const j = await getJson(`https://meta.fabricmc.net/v2/versions/loader/${mc}/${lv}/profile/json`, null, log);
+    await writeJson(path.join(ROOT, 'versions', j.id, j.id + '.json'), j);
+    return j.id;
+  }
+
+  if (inst.loader === 'forge') {
+    const id = `${mc}-forge-${lv}`;
+    if (exists(path.join(ROOT, 'versions', id, id + '.json'))) return id;
+    const { java } = await ensureJava(vanilla.javaVersion?.component, progress, log);
+    const full = `${mc}-${lv}`;
+    const inst_jar = path.join(CACHE, `forge-${full}-installer.jar`);
+    progress({ stage: 'loader', text: `กำลังโหลด Forge ${lv}...` });
+    await download(`https://maven.minecraftforge.net/net/minecraftforge/forge/${full}/forge-${full}-installer.jar`, inst_jar, {}, { label: 'Forge installer', log });
+    const lp = path.join(ROOT, 'launcher_profiles.json');
+    if (!exists(lp)) await writeJson(lp, { profiles: {}, version: 3 });
+    if (!exists(jar)) throw new Error('ไม่พบไฟล์ Minecraft ' + mc);
+    progress({ stage: 'loader', text: 'กำลังติดตั้ง Forge (ครั้งแรก 1-3 นาที)...' });
+    const onLine = (l) => { progress({ stage: 'loader', text: 'Forge: ' + l.slice(0, 90) }); log('[forge] ' + l); };
+    try { await run(java, ['-jar', inst_jar, '--installClient', ROOT], CACHE, onLine); }
+    catch (e) {
+      log('⚠ ติดตั้ง Forge ไม่สำเร็จ ลองใหม่อีกครั้ง... (' + e.message + ')', 'warn');
+      try { await run(java, ['-jar', inst_jar, '--installClient', ROOT], CACHE, onLine); }
+      catch (e2) { await fsp.rm(inst_jar, { force: true }); throw new Error('ติดตั้ง Forge ไม่สำเร็จ — เช็กเน็ตแล้วกดอีกครั้ง (' + e2.message + ')'); }
+    }
+    if (!exists(path.join(ROOT, 'versions', id, id + '.json'))) throw new Error('ติดตั้ง Forge แล้วไม่พบเวอร์ชัน ' + id);
+    return id;
+  }
+  throw new Error('ไม่รู้จัก loader: ' + inst.loader);
+}
+
+// ---------------- libraries / natives / assets ----------------
+async function libraries(v, progress, log) {
+  const libDir = path.join(ROOT, 'libraries');
+  const seen = new Set();
+  const cp = [], jobs = [], natives = [];
+  for (const lib of v.libraries || []) {
+    if (!allowed(lib.rules)) continue;
+    // natives แบบเก่า (ก่อน 1.19)
+    if (lib.natives) {
+      const cls = lib.natives.windows?.replace('${arch}', OS_ARCH === 'x64' ? '64' : '32');
+      const a = cls && lib.downloads?.classifiers?.[cls];
+      if (a) { const dest = path.join(libDir, a.path); jobs.push({ url: a.url, dest, sha1: a.sha1, size: a.size }); natives.push({ file: dest, exclude: lib.extract?.exclude || [] }); }
+      if (!lib.downloads?.artifact) continue;
+    }
+    const key = libKey(lib.name);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const art = lib.downloads?.artifact;
+    const rel = art?.path || mavenPath(lib.name);
+    const dest = path.join(libDir, rel);
+    const url = art ? art.url : (lib.url || LIB_URL).replace(/\/?$/, '/') + rel;
+    if (url) jobs.push({ url, dest, sha1: art?.sha1 || lib.sha1, size: art?.size ?? lib.size });
+    cp.push(dest);
+  }
+  await fetchAll('Libraries', jobs, progress, log);
+  const missing = cp.filter((f) => !exists(f));
+  if (missing.length) throw new Error('ไฟล์ library หาย ' + missing.length + ' ไฟล์ (เช่น ' + path.basename(missing[0]) + ') — ลองลบ Forge แล้วติดตั้งใหม่');
+  return { cp, natives, libDir };
+}
+
+async function extractNatives(list, dir) {
+  await fsp.rm(dir, { recursive: true, force: true }).catch(() => {});
+  await fsp.mkdir(dir, { recursive: true });
+  for (const n of list) {
+    const zip = new AdmZip(n.file);
+    for (const e of zip.getEntries()) {
+      if (e.isDirectory || n.exclude.some((x) => e.entryName.startsWith(x))) continue;
+      const out = path.resolve(dir, e.entryName);
+      if (!out.startsWith(path.resolve(dir) + path.sep)) continue;
+      await fsp.mkdir(path.dirname(out), { recursive: true });
+      await fsp.writeFile(out, e.getData());
+    }
+  }
+}
+
+async function assets(v, progress, log) {
+  const ai = v.assetIndex;
+  if (!ai) return;
+  const idxFile = path.join(ROOT, 'assets', 'indexes', ai.id + '.json');
+  await fetchAll('Asset index', [{ url: ai.url, dest: idxFile, sha1: ai.sha1, size: ai.size }], progress, log);
+  const idx = await readJson(idxFile, { objects: {} });
+  const jobs = [];
+  const legacy = idx.map_to_resources || idx.virtual;
+  for (const [name, o] of Object.entries(idx.objects || {})) {
+    const h = o.hash;
+    jobs.push({ url: ASSET_URL + h.slice(0, 2) + '/' + h, dest: path.join(ROOT, 'assets', 'objects', h.slice(0, 2), h), sha1: h, size: o.size, name });
+  }
+  await fetchAll('Assets', jobs, progress, log, 24);
+  if (legacy) { // เวอร์ชันเก่ามาก ต้อง copy เป็นไฟล์ชื่อจริง
+    const vdir = path.join(ROOT, idx.map_to_resources ? 'resources' : path.join('assets', 'virtual', ai.id));
+    for (const j of jobs) { const out = path.join(vdir, j.name); if (!exists(out)) { await fsp.mkdir(path.dirname(out), { recursive: true }); await fsp.copyFile(j.dest, out); } }
+    return vdir;
+  }
+}
+
+// ---------------- ตรวจมอดก่อนเปิด (ไม่บล็อก แค่เตือน) ----------------
+function scanMods(gameDir, mc) {
+  const dir = path.join(gameDir, 'mods');
+  const ids = new Map(); const warn = [];
+  let files = [];
+  try { files = fs.readdirSync(dir).filter((f) => f.toLowerCase().endsWith('.jar')); } catch { return warn; }
+  for (const f of files) {
+    // ชื่อไฟล์บอกเวอร์ชันเกมคนละตัว เช่น +1.20.4 / -mc1.19.2
+    const m = f.match(/(?:\+|[-_]mc|mc)(1\.\d{1,2}(?:\.\d{1,2})?)(?![\d])/i);
+    if (m && m[1] !== mc && !mc.startsWith(m[1] + '.') && m[1] !== mc.replace(/\.0$/, '')) warn.push(`มอด ${f} น่าจะเป็นของ Minecraft ${m[1]} (instance นี้ ${mc})`);
+    let mid = [];
+    try {
+      const z = new AdmZip(path.join(dir, f));
+      const toml = z.getEntry('META-INF/mods.toml')?.getData().toString('utf8');
+      if (toml) {
+        let inMods = false;
+        for (const line of toml.split(/\r?\n/)) {
+          const t = line.trim();
+          if (t.startsWith('[')) inMods = /^\[\[\s*mods\s*\]\]/.test(t);
+          const mm = inMods && t.match(/^modId\s*=\s*["']([^"']+)["']/);
+          if (mm) mid.push(mm[1]);
+        }
+      }
+      const fab = z.getEntry('fabric.mod.json')?.getData().toString('utf8');
+      if (!mid.length && fab) { try { const id = JSON.parse(fab).id; if (id) mid.push(id); } catch {} }
+    } catch {}
+    for (const id of mid) { if (!ids.has(id)) ids.set(id, []); ids.get(id).push(f); }
+  }
+  for (const [id, fl] of ids) if (fl.length > 1) warn.push(`มอดซ้ำ "${id}": ${fl.join(' , ')} — เกมจะแครช ต้องลบอันใดอันหนึ่ง`);
+  return warn;
+}
+
+// ---------------- เปิดเกม ----------------
+async function launch({ inst, gameDir, auth, ramMb, javaPath, extraArgs, appVersion, progress, log }) {
+  await fsp.mkdir(gameDir, { recursive: true });
+  const versionId = await ensureLoader(inst, progress, log);
+  const v = await readVersion(versionId);
+  log('เวอร์ชันที่ใช้: ' + versionId);
+
+  const java = javaPath || (await ensureJava(v.javaVersion?.component, progress, log)).javaw;
+  log('Java: ' + java);
+
+  // jar ของเวอร์ชัน (Forge ต้องเป็นชื่อ <id>.jar เพื่อให้ ignoreList ทำงาน)
+  const parentJar = path.join(ROOT, 'versions', v.jarFrom, v.jarFrom + '.jar');
+  const jar = path.join(ROOT, 'versions', versionId, versionId + '.jar');
+  if (jar !== parentJar && (await size(jar)) !== (await size(parentJar))) await fsp.copyFile(parentJar, jar);
+
+  progress({ stage: 'check', text: 'กำลังตรวจไฟล์เกม...' });
+  const { cp, natives, libDir } = await libraries(v, progress, log);
+  const nativesDir = path.join(ROOT, 'natives', versionId);
+  if (natives.length) await extractNatives(natives, nativesDir); else await fsp.mkdir(nativesDir, { recursive: true });
+  const legacyAssets = await assets(v, progress, log);
+
+  let logArg = null;
+  const lg = v.logging?.client;
+  if (lg?.file) {
+    const f = path.join(ROOT, 'assets', 'log_configs', lg.file.id);
+    await fetchAll('Log config', [{ url: lg.file.url, dest: f, sha1: lg.file.sha1, size: lg.file.size }], progress, log);
+    logArg = lg.argument.replace('${path}', f);
+  }
+
+  for (const w of scanMods(gameDir, inst.mc_version)) log('⚠ ' + w, 'warn');
+
+  const sep = ';';
+  const classpath = [...cp, jar].join(sep);
+  const fields = {
+    natives_directory: nativesDir, launcher_name: 'nexia-launcher', launcher_version: appVersion,
+    classpath, classpath_separator: sep, library_directory: libDir, version_name: versionId,
+    auth_player_name: auth.name, auth_uuid: auth.uuid, auth_access_token: auth.access_token, auth_session: auth.access_token,
+    auth_xuid: auth.meta?.xuid || '0', clientid: auth.client_token || '0', user_type: 'msa', user_properties: '{}',
+    version_type: v.type || 'release', game_directory: gameDir,
+    assets_root: path.join(ROOT, 'assets'), game_assets: legacyAssets || path.join(ROOT, 'assets'),
+    assets_index_name: v.assetIndex?.id || v.assets || inst.mc_version,
+  };
+  const sub = (s) => String(s).replace(/\$\{(\w+)\}/g, (m, k) => (k in fields ? fields[k] : m));
+  const flat = (list) => {
+    const out = [];
+    for (const a of list || []) {
+      if (typeof a === 'string') out.push(sub(a));
+      else if (a && allowed(a.rules)) (Array.isArray(a.value) ? a.value : [a.value]).forEach((x) => out.push(sub(x)));
+    }
+    return out;
+  };
+
+  const ram = Math.max(1024, Number(ramMb) || 4096);
+  let jvm = [`-Xmx${ram}M`, `-Xms${Math.min(1024, ram)}M`, '-XX:+UseG1GC', '-XX:+UnlockExperimentalVMOptions', '-XX:G1NewSizePercent=20',
+    '-XX:G1ReservePercent=20', '-XX:MaxGCPauseMillis=50', '-XX:G1HeapRegionSize=32M'];
+  if (extraArgs) jvm.push(...extraArgs.split(/\s+/).filter(Boolean));
+  if (logArg) jvm.push(logArg);
+  if (v.arguments?.jvm) jvm.push(...flat(v.arguments.jvm));
+  else jvm.push(`-Djava.library.path=${nativesDir}`, '-cp', classpath);
+  const game = v.arguments?.game ? flat(v.arguments.game) : sub(v.minecraftArguments || '').split(' ').filter(Boolean);
+
+  // คำสั่งยาวเกิน Windows (32k) → ย้าย jvm args ไปไว้ในไฟล์ @argfile (ไม่มี token ในนั้น)
+  let jvmFinal = jvm;
+  if ([...jvm, ...game].join(' ').length > 30000 && (v.javaVersion?.majorVersion || 8) >= 9) {
+    const af = path.join(ROOT, 'natives', versionId + '.args');
+    await fsp.writeFile(af, jvm.map((a) => '"' + a.replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"').join('\n'));
+    jvmFinal = ['@' + af];
+  }
+  const args = [...jvmFinal, v.mainClass, ...game];
+
+  progress({ stage: 'launch', text: 'กำลังเปิด Minecraft...', percent: 1 });
+  log(`เปิดเกม: ${v.mainClass} · RAM ${ram} MB · ${cp.length} libraries`);
+  const child = spawn(java, args, { cwd: gameDir, detached: true, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: false });
+  await new Promise((res, rej) => { child.once('spawn', res); child.once('error', (e) => rej(new Error('เปิด Java ไม่ได้: ' + e.message))); });
+  return { child, versionId };
+}
+
+// หาสาเหตุแครช
+function crashInfo(gameDir, since) {
+  const out = {};
+  const pick = (dir, re) => {
+    try {
+      return fs.readdirSync(dir).filter((f) => re.test(f)).map((f) => ({ f: path.join(dir, f), t: fs.statSync(path.join(dir, f)).mtimeMs }))
+        .filter((x) => x.t >= since - 2000).sort((a, b) => b.t - a.t)[0]?.f || null;
+    } catch { return null; }
+  };
+  out.report = pick(path.join(gameDir, 'crash-reports'), /\.txt$/);
+  out.hs = pick(gameDir, /^hs_err_pid.*\.log$/);
+  if (out.report) {
+    try {
+      const t = fs.readFileSync(out.report, 'utf8');
+      out.description = (t.match(/^Description:\s*(.+)$/m) || [])[1];
+      out.cause = (t.match(/^\s*(?:Caused by: )?([\w.$]+(?:Exception|Error)[^\r\n]*)/m) || [])[1];
+    } catch {}
+  }
+  return out;
+}
+
+module.exports = { launch, crashInfo, scanMods, ROOT, NEXIA_DIR };

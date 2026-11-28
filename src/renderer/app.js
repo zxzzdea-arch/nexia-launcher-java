@@ -13,7 +13,7 @@ const ago = (t) => {
   const d = Math.floor(h / 24); return d < 30 ? d + ' วันที่แล้ว' : new Date(t).toLocaleDateString('th-TH');
 };
 
-const S = { playing: null, data: { instances: [] }, acc: null, accounts: [], sys: null, settings: null, current: null, tab: 'overview', logMode: 'game', kind: 'all', progress: {}, running: new Set(), launcherLog: [], gameText: '', manifest: null };
+const S = { playing: null, data: { instances: [] }, acc: null, accounts: [], sys: null, settings: null, current: null, tab: 'overview', gameOut: '', logMode: 'game', kind: 'all', progress: {}, running: new Set(), launcherLog: [], gameText: '', manifest: null };
 
 // รูปหัวผู้เล่นโหลดไม่ได้ (ออฟไลน์) → ใช้ตัวอักษรแทน
 document.addEventListener('error', (e) => {
@@ -83,27 +83,19 @@ $('backBtn').onclick = () => go('library');
 $('refreshBtn').onclick = () => load(true);
 
 // ---------- หน้าเข้าสู่ระบบ ----------
-function showLogin() {
+function showLogin(err) {
   $('gate').classList.remove('hide'); $('app').classList.add('hide'); $('crumb').textContent = '';
-  const has = S.accounts.length > 0;
-  $('gText').textContent = has ? 'เลือกบัญชี Microsoft ที่ใช้เล่น Minecraft' : '';
-  $('gEmpty').classList.toggle('hide', has);
-  const list = $('gAccList'); list.innerHTML = '';
-  S.accounts.forEach((a) => {
-    const b = document.createElement('button'); b.className = 'accItem';
-    b.innerHTML = `<img alt="${esc(a.name)}"><div><b>${esc(a.name)}</b><div class="muted small">${a.active ? 'บัญชีที่ใช้ล่าสุดใน Minecraft Launcher' : 'บัญชี Microsoft'}</div></div><span class="btn primary sm go">เข้าสู่ระบบ</span>`;
-    setHead(b.querySelector('img'), a);
-    b.onclick = async () => {
-      b.disabled = true; b.querySelector('.go').textContent = 'กำลังเข้าสู่ระบบ...';
-      try { await nexia.selectAccount(a.uuid); await load(); } catch (e) { toast(clean(e), true); b.disabled = false; b.querySelector('.go').textContent = 'เข้าสู่ระบบ'; }
-    };
-    list.append(b);
-  });
+  $('gErr').textContent = err || ''; $('gErr').classList.toggle('hide', !err);
   status('ยังไม่ได้เข้าสู่ระบบ');
 }
-async function refreshAccounts() { const a = await nexia.account(); S.accounts = a.accounts; S.acc = a.current; return a; }
-$('gRetry').onclick = async () => { await refreshAccounts(); showLogin(); toast(S.accounts.length ? `พบ ${S.accounts.length} บัญชี` : 'ยังไม่พบบัญชี', !S.accounts.length); };
-$('gOpenMc').onclick = () => nexia.openMinecraft();
+async function refreshAccounts() { const a = await nexia.account(); S.acc = a.current; return a; }
+$('gLogin').onclick = async () => {
+  const b = $('gLogin'); b.disabled = true; b.querySelector('span').textContent = 'กำลังเข้าสู่ระบบ...';
+  $('gErr').classList.add('hide');
+  try { await nexia.login(); await load(); }
+  catch (e) { showLogin(clean(e)); }
+  finally { b.disabled = false; b.querySelector('span').textContent = 'เข้าสู่ระบบด้วย Microsoft'; }
+};
 
 // ---------- load ----------
 async function load(manual) {
@@ -215,7 +207,7 @@ function renderRail() {
 // ---------- instance ----------
 async function openInstance(id) {
   const i = find(id); if (!i) return go('home');
-  S.current = id; S.manifest = null; S.gameText = ''; S.kind = 'all';
+  S.current = id; S.manifest = null; S.gameText = ''; if (S.playing !== id) S.gameOut = ''; S.kind = 'all';
   $('crumb').textContent = 'Instances  /  ' + i.name;
   renderInstanceHead(i);
   setTab(S.tab);
@@ -244,7 +236,7 @@ function renderInfo(i) {
 function renderPlayBtn() {
   const i = find(S.current); if (!i) return;
   const b = $('iPlay'); const busy = S.running.has(i.id);
-  if (S.playing === i.id && !busy) { b.disabled = true; b.className = 'btn play live'; b.querySelector('span').textContent = 'กำลังเล่นอยู่'; return; }
+  if (S.playing === i.id && !busy) { b.disabled = false; b.className = 'btn play live'; b.querySelector('span').textContent = 'ปิดเกม'; return; }
   b.disabled = busy; b.className = 'btn play' + (busy ? ' busy' : '');
   b.querySelector('span').innerHTML = busy ? 'กำลังเตรียม...' : !i.installed ? 'ติดตั้ง & เล่น' : i.needsUpdate ? 'เล่น <span class="upd">UPDATE</span>' : 'เล่น';
 }
@@ -260,7 +252,16 @@ function renderProgress() {
   $('iPBar').parentElement.classList.toggle('indet', !det && S.running.has(S.current));
   $('iPBar').style.width = det ? Math.round(p.percent * 100) + '%' : p.stage === 'error' ? '0' : '';
 }
-$('iPlay').onclick = () => S.current && play(S.current);
+$('iPlay').onclick = () => {
+  if (!S.current) return;
+  if (S.playing === S.current) { if (confirmKill()) nexia.kill(S.current); return; }
+  play(S.current);
+};
+let killArm = 0;
+function confirmKill() { // กดสองครั้งภายใน 3 วิ เพื่อปิดเกม (กันกดพลาด)
+  if (Date.now() - killArm < 3000) { killArm = 0; return true; }
+  killArm = Date.now(); toast('กด “ปิดเกม” อีกครั้งเพื่อบังคับปิด Minecraft'); return false;
+}
 $('iFolder').onclick = () => S.current && nexia.open(S.current);
 
 document.querySelectorAll('.tab').forEach((t) => (t.onclick = () => setTab(t.dataset.tab)));
@@ -308,7 +309,7 @@ function renderLines(el, lines, filter, auto, emptyMsg) {
 }
 function renderConsole(first) {
   const el = $('iConsole'); if (first) el._first = true;
-  if (S.logMode === 'game') renderLines(el, S.gameText ? S.gameText.split(/\r?\n/) : [], $('logFilter').value, $('logAuto').checked, '— ยังไม่มี log เกม · log จะแสดงที่นี่แบบสดเมื่อเกมเปิด —');
+  if (S.logMode === 'game') renderLines(el, (S.gameText || S.gameOut) ? (S.gameText || S.gameOut).split(/\r?\n/) : [], $('logFilter').value, $('logAuto').checked, '— ยังไม่มี log เกม · log จะแสดงที่นี่แบบสดเมื่อเกมเปิด —');
   else renderLines(el, S.launcherLog.filter((e) => e.id === S.current).map((e) => `[${fmtTime(e.t)}] ${e.line}`), $('logFilter').value, $('logAuto').checked);
 }
 document.querySelectorAll('[data-log]').forEach((b) => (b.onclick = () => {
@@ -331,6 +332,17 @@ nexia.onLog((e) => {
     if (S.current && S.tab === 'logs' && S.logMode === 'nexia') renderConsole();
   }, 80);
 });
+nexia.onGameOut((g) => {
+  S.gameOut += g.line + '\n';
+  if (S.gameOut.length > 300000) S.gameOut = S.gameOut.slice(-200000);
+  if (!S.gameText && S.current === g.id && S.tab === 'logs' && S.logMode === 'game') renderConsole();
+});
+nexia.onCrash((c) => {
+  const i = find(c.id);
+  S.progress[c.id] = { stage: 'error', text: `✗ เกมแครช${c.description ? ': ' + c.description : ''} (code ${c.code}) — ดูแท็บ Log` };
+  if (S.current === c.id) renderProgress();
+  toast(`${i?.name || 'เกม'} แครช${c.description ? ': ' + c.description : ''}`, true, c.report ? { label: 'เปิด crash report', fn: () => nexia.openCrash(c.id) } : null);
+});
 nexia.onGameLog((g) => {
   if (g.id !== S.current) return;
   S.gameText = g.reset ? g.text : S.gameText + g.text;
@@ -341,7 +353,7 @@ nexia.onGameLog((g) => {
 // ---------- play ----------
 async function play(id) {
   if (S.running.has(id)) return;
-  S.running.add(id);
+  S.running.add(id); S.gameOut = '';
   S.progress[id] = { stage: 'fetch', text: 'กำลังเริ่ม...' };
   renderHero();
   if (S.current === id) { renderPlayBtn(); renderProgress(); } else toast('กำลังเตรียม ' + (find(id)?.name || id) + '...');
@@ -350,9 +362,10 @@ async function play(id) {
     await nexia.play(id);
     const i = find(id);
     if (i) { i.installed = true; i.needsUpdate = false; i.lastPlayed = Date.now(); }
-    S.progress[id] = { stage: 'done', text: `เปิด Minecraft Launcher แล้ว — เลือกโปรไฟล์ “Nexia • ${i?.name || id}” แล้วกด Play`, percent: 1 };
-    toast('✓ เปิด Minecraft Launcher แล้ว');
+    S.progress[id] = { stage: 'done', text: 'เปิดเกมแล้ว — หน้าต่าง Minecraft จะขึ้นมาเมื่อโหลดมอดเสร็จ', percent: 1 };
+    toast('✓ กำลังเปิด ' + (i?.name || id));
   } catch (e) {
+    if (/LOGIN_REQUIRED/.test(clean(e))) { S.progress[id] = null; S.running.delete(id); return showLogin('เซสชันหมดอายุ กรุณาเข้าสู่ระบบอีกครั้ง'); }
     S.progress[id] = { stage: 'error', text: '✗ ' + clean(e) };
     toast(clean(e), true);
   } finally {

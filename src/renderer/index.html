@@ -39,17 +39,13 @@
     <img class="logo big" src="logo.png" alt="Nexia">
     <div class="eyebrow caps">NEXIA LAUNCHER</div>
     <h1 id="gTitle">เข้าสู่ระบบ</h1>
-    <p class="muted" id="gText"></p>
-    <div class="accPick" id="gAccList"></div>
-    <div class="gEmpty hide" id="gEmpty">
-      <svg><use href="#i-user"/></svg>
-      <div><b>ไม่พบบัญชี Microsoft ในเครื่องนี้</b><div class="muted small">เปิด Minecraft Launcher แล้วล็อกอินบัญชีที่ซื้อ Minecraft: Java Edition</div></div>
-    </div>
-    <div class="gActions">
-      <button class="btn ghost" id="gOpenMc">เปิด Minecraft Launcher</button>
-      <button class="btn ghost" id="gRetry"><svg><use href="#i-refresh"/></svg>ค้นหาบัญชีอีกครั้ง</button>
-    </div>
-    <p class="muted small gHint">เพิ่ม/สลับบัญชีได้ใน Minecraft Launcher · Nexia อ่านเฉพาะชื่อบัญชี ไม่เก็บรหัสผ่าน</p>
+    <p class="muted" id="gText">ใช้บัญชี Microsoft ที่ซื้อ Minecraft: Java Edition</p>
+    <button class="btn primary msBtn" id="gLogin">
+      <svg viewBox="0 0 21 21" class="ms"><rect x="1" y="1" width="9" height="9" fill="#f25022"/><rect x="11" y="1" width="9" height="9" fill="#7fba00"/><rect x="1" y="11" width="9" height="9" fill="#00a4ef"/><rect x="11" y="11" width="9" height="9" fill="#ffb900"/></svg>
+      <span>เข้าสู่ระบบด้วย Microsoft</span>
+    </button>
+    <p class="muted small gErr hide" id="gErr"></p>
+    <p class="muted small gHint">ล็อกอินผ่านหน้าเว็บของ Microsoft โดยตรง · Nexia ไม่เห็นและไม่เก็บรหัสผ่าน · ไม่ต้องเปิด Minecraft Launcher</p>
   </div>
   <div class="gateFoot">© Novalabs Studio</div>
 </section>
@@ -175,7 +171,7 @@
           <div class="card">
             <div class="cardLabel">บัญชี</div>
             <div class="accRow"><img class="head lg" id="sHead" alt=""><div class="grow"><b id="sName"></b><div class="muted small mono" id="sUuid"></div></div><span class="pill ok" id="sWl">อยู่ใน whitelist</span></div>
-            <p class="muted small">บัญชีมาจาก Minecraft Launcher</p>
+            <p class="muted small">ล็อกอิน Microsoft ในตัว Nexia · เปิดเกมได้เลยไม่ต้องใช้ Minecraft Launcher</p>
             <div class="row" style="margin-top:14px"><button class="btn ghost" id="sLogout">ออกจากระบบ / สลับบัญชี</button></div>
           </div>
           <div class="card">
@@ -190,7 +186,7 @@
           </div>
           <div class="card">
             <div class="cardLabel">Java</div>
-            <p class="muted small">เว้นว่าง = ใช้ Java ที่มากับ Minecraft Launcher (แนะนำ)</p>
+            <p class="muted small">เว้นว่าง = Nexia โหลด Java ที่ถูกเวอร์ชันให้อัตโนมัติ (แนะนำ)</p>
             <div class="row"><input id="sJava" placeholder="อัตโนมัติ" readonly><button class="btn ghost" id="sJavaPick">เลือก...</button><button class="btn ghost" id="sJavaClear">ล้าง</button></div>
             <label class="lbl">JVM arguments เพิ่มเติม</label>
             <input id="sArgs" class="mono" placeholder="-XX:+UseStringDeduplication">

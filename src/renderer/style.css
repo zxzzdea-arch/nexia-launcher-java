@@ -293,3 +293,6 @@ input[type=range]::-webkit-slider-thumb:hover{box-shadow:0 0 0 8px rgba(255,255,
 .btn.play.live{background:var(--card2);color:var(--ok);box-shadow:0 0 0 1px rgba(134,227,176,.35)}
 .railInst.live{outline-color:var(--ok)!important}
 @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+.msBtn{margin-top:26px;width:100%;justify-content:center;height:50px;font-size:15px;gap:12px}
+.msBtn svg.ms{width:18px;height:18px}
+.gErr{margin-top:14px;color:var(--bad)!important;background:rgba(255,80,80,.07);border:1px solid rgba(255,80,80,.25);border-radius:10px;padding:10px 12px}

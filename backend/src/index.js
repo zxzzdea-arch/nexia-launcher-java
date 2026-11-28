@@ -60,13 +60,29 @@ async function canAccess(env, player, instanceId) {
   return !!row;
 }
 
-const INSTANCE_FIELDS = 'id,name,description,mc_version,loader,loader_version,ram_mb,icon_url,version,updated_at';
+const INSTANCE_FIELDS = 'id,name,description,mc_version,loader,loader_version,ram_mb,icon_url,banner_url,version,updated_at';
+const MEDIA_KINDS = ['icon', 'banner'];
+const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
 
 export default {
   async fetch(req, env) {
     if (req.method === 'OPTIONS') return new Response(null, { headers: CORS });
     const url = new URL(req.url);
     const parts = url.pathname.replace(/\/+$/, '').split('/').filter(Boolean); // ['api', ...]
+    // GET /media/<instance>/<icon|banner> — รูปสาธารณะ (ไม่ต้องล็อกอิน)
+    if (parts[0] === 'media' && req.method === 'GET') {
+      const [, id, kind] = parts;
+      if (!SLUG.test(id || '') || !MEDIA_KINDS.includes(kind)) return err('not found', 404);
+      const obj = await env.FILES.get(`_media/${id}/${kind}`);
+      if (!obj) return err('not found', 404);
+      return new Response(obj.body, {
+        headers: {
+          'Content-Type': obj.httpMetadata?.contentType || 'image/png',
+          'Cache-Control': 'public, max-age=86400',
+          ...CORS,
+        },
+      });
+    }
     if (parts[0] !== 'api') return json({ name: 'Nexia Launcher API', ok: true });
 
     try {
@@ -225,18 +241,18 @@ async function admin(req, env, url, p) {
       const vals = [
         String(b.name || id).slice(0, 60), String(b.description || '').slice(0, 500), b.mc_version, loader,
         loader === 'vanilla' ? '' : b.loader_version, Math.min(Math.max(Number(b.ram_mb) || 4096, 1024), 32768),
-        String(b.icon_url || '').slice(0, 500), b.all_players ? 1 : 0, now,
+        String(b.icon_url || '').slice(0, 500), String(b.banner_url || '').slice(0, 500), b.all_players ? 1 : 0, now,
       ];
       if (m === 'POST') {
         const exists = await env.DB.prepare('SELECT 1 FROM instances WHERE id = ?').bind(id).first();
         if (exists) return err('มี ID นี้แล้ว');
         await env.DB.prepare(
-          `INSERT INTO instances (name,description,mc_version,loader,loader_version,ram_mb,icon_url,all_players,updated_at,id,version)
-           VALUES (?,?,?,?,?,?,?,?,?,?,1)`
+          `INSERT INTO instances (name,description,mc_version,loader,loader_version,ram_mb,icon_url,banner_url,all_players,updated_at,id,version)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,1)`
         ).bind(...vals, id).run();
       } else {
         await env.DB.prepare(
-          `UPDATE instances SET name=?,description=?,mc_version=?,loader=?,loader_version=?,ram_mb=?,icon_url=?,all_players=?,updated_at=?,version=version+1
+          `UPDATE instances SET name=?,description=?,mc_version=?,loader=?,loader_version=?,ram_mb=?,icon_url=?,banner_url=?,all_players=?,updated_at=?,version=version+1
            WHERE id=?`
         ).bind(...vals, id).run();
       }
@@ -247,6 +263,7 @@ async function admin(req, env, url, p) {
     const id = p[1];
     if (id && !p[2] && m === 'DELETE') {
       // ลบไฟล์ใน R2 ทั้งหมดของ instance
+      for (const k of MEDIA_KINDS) await env.FILES.delete(`_media/${id}/${k}`);
       let cursor;
       do {
         const list = await env.FILES.list({ prefix: `${id}/`, cursor });
@@ -266,6 +283,28 @@ async function admin(req, env, url, p) {
         'SELECT path, sha1, size, updated_at FROM files WHERE instance_id = ? ORDER BY path'
       ).bind(id).all();
       return json(results);
+    }
+
+    // PUT /api/admin/instances/:id/image?kind=icon|banner   (body = รูป)
+    if (id && p[2] === 'image' && (m === 'PUT' || m === 'DELETE')) {
+      const kind = url.searchParams.get('kind');
+      if (!MEDIA_KINDS.includes(kind)) return err('kind ต้องเป็น icon หรือ banner');
+      const inst = await env.DB.prepare('SELECT id FROM instances WHERE id = ?').bind(id).first();
+      if (!inst) return err('ไม่พบ instance', 404);
+      const col = kind === 'icon' ? 'icon_url' : 'banner_url';
+      if (m === 'DELETE') {
+        await env.FILES.delete(`_media/${id}/${kind}`);
+        await env.DB.prepare(`UPDATE instances SET ${col} = '', updated_at = ? WHERE id = ?`).bind(now, id).run();
+        return json({ ok: true });
+      }
+      const type = (req.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase();
+      if (!IMAGE_TYPES.includes(type)) return err('รองรับเฉพาะ PNG, JPG, WEBP, GIF');
+      const data = await req.arrayBuffer();
+      if (data.byteLength > 5 * 1048576) return err('รูปใหญ่เกิน 5MB');
+      await env.FILES.put(`_media/${id}/${kind}`, data, { httpMetadata: { contentType: type } });
+      const publicUrl = `${url.origin}/media/${id}/${kind}?v=${now}`;
+      await env.DB.prepare(`UPDATE instances SET ${col} = ?, updated_at = ? WHERE id = ?`).bind(publicUrl, now, id).run();
+      return json({ ok: true, url: publicUrl });
     }
 
     // PUT /api/admin/instances/:id/file?path=..&sha1=..   (body = ไฟล์)

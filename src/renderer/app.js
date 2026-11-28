@@ -35,7 +35,8 @@ function toast(msg, bad, action) {
     c.onclick = async () => { await copyText(msg); c.textContent = 'คัดลอกแล้ว ✓'; };
     t.append(c);
   }
-  clearTimeout(t._h); if (!action) t._h = setTimeout(() => t.classList.add('hide'), bad ? 9000 : 4200);
+  t.classList.remove('out'); clearTimeout(t._h); clearTimeout(t._h2);
+  if (!action) t._h = setTimeout(() => { t.classList.add('out'); t._h2 = setTimeout(() => t.classList.add('hide'), 260); }, bad ? 9000 : 4200);
 }
 function status(text, state) { $('sbText').textContent = text; $('sbDot').className = 'dot ' + (state || ''); }
 
@@ -82,11 +83,52 @@ function go(view, id) {
   if (view === 'settings') renderSettings();
   renderRail();
   $('views').scrollTop = 0;
+  moveRailInk();
+  if (view === 'home') stagger($('homeGrid'), $('hero')); if (view === 'library') stagger($('libGrid'));
 }
 document.querySelectorAll('.railBtn').forEach((b) => (b.onclick = () => go(b.dataset.view)));
 document.querySelectorAll('[data-go]').forEach((a) => (a.onclick = () => go(a.dataset.go)));
 $('backBtn').onclick = () => go('library');
-$('refreshBtn').onclick = () => load(true);
+// ---------- รีเฟรช (มีคูลดาวน์) ----------
+const COOLDOWN = 8000;
+let refreshUntil = 0, refreshing = false;
+async function doRefresh() {
+  const b = $('refreshBtn');
+  if (refreshing) return;
+  const left = refreshUntil - Date.now();
+  if (left > 0) { b.classList.remove('shake'); void b.offsetWidth; b.classList.add('shake'); return; }
+  refreshing = true; b.disabled = true;
+  b.classList.remove('done', 'cool'); b.classList.add('spin'); b.querySelector('.rTxt').textContent = 'กำลังรีเฟรช';
+  const t0 = Date.now();
+  try { await load(true); } finally {
+    await new Promise((r) => setTimeout(r, Math.max(0, 650 - (Date.now() - t0)))); // ให้หมุนครบรอบสวย ๆ
+    refreshing = false;
+    b.classList.remove('spin'); b.classList.add('done'); b.querySelector('.rTxt').textContent = 'อัปเดตแล้ว';
+    stagger($('homeGrid'), $('libGrid'));
+    refreshUntil = Date.now() + COOLDOWN;
+    setTimeout(() => { b.classList.remove('done'); b.classList.add('cool'); b.style.setProperty('--cd', (COOLDOWN - 900) + 'ms'); tickCd(); }, 900);
+  }
+}
+function tickCd() {
+  const b = $('refreshBtn'), left = Math.ceil((refreshUntil - Date.now()) / 1000);
+  if (left <= 0) { b.classList.remove('cool'); b.disabled = false; b.querySelector('.rTxt').textContent = 'รีเฟรช'; b.title = 'รีเฟรชรายการ (F5)'; return; }
+  b.querySelector('.rTxt').textContent = `รีเฟรช ${left}s`; b.title = `รีเฟรชได้อีกครั้งใน ${left} วินาที`;
+  setTimeout(tickCd, 250);
+}
+$('refreshBtn').onclick = doRefresh;
+nexia.onRefreshKey?.(() => { if (!$('app').classList.contains('hide')) doRefresh(); });
+// เส้นบอกตำแหน่งที่เลื่อนตาม
+function moveRailInk() {
+  const on = document.querySelector('.railBtn.on'), ink = $('railInk');
+  if (!on) { ink.style.opacity = 0; return; }
+  ink.style.opacity = 1; ink.style.transform = `translateY(${on.offsetTop + 12}px)`;
+}
+function moveTabInk() {
+  const on = document.querySelector('.tab.on'), ink = $('tabInk');
+  if (!on || !on.offsetWidth) return;
+  ink.style.width = (on.offsetWidth - 24) + 'px'; ink.style.transform = `translateX(${on.offsetLeft + 12}px)`;
+}
+window.addEventListener('resize', () => { moveRailInk(); moveTabInk(); });
 
 // ---------- หน้าเข้าสู่ระบบ ----------
 function showLogin(err) {
@@ -151,8 +193,9 @@ function card(inst) {
 function fillGrid(el, list, emptyText) {
   el.innerHTML = '';
   if (!list.length) { el.innerHTML = `<div class="empty">${esc(emptyText)}</div>`; return; }
-  list.forEach((i) => el.append(card(i)));
+  list.forEach((i, n) => { const c = card(i); c.style.setProperty('--i', n); el.append(c); });
 }
+function stagger(...els) { els.forEach((el) => { if (!el) return; el.classList.remove('stagger'); void el.offsetWidth; el.classList.add('stagger'); clearTimeout(el._st); el._st = setTimeout(() => el.classList.remove('stagger'), 1100); }); }
 function renderHero() {
   const all = S.data.instances;
   const h = $('hero'); h.innerHTML = '';
@@ -289,6 +332,7 @@ document.querySelectorAll('.tab').forEach((t) => (t.onclick = () => setTab(t.dat
 function setTab(tab) {
   S.tab = tab;
   document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('on', t.dataset.tab === tab));
+  moveTabInk();
   ['overview', 'content', 'logs', 'isettings'].forEach((t) => $('t-' + t).classList.toggle('hide', t !== tab));
   if (tab === 'logs') renderConsole(true);
   if (tab === 'isettings') renderInstanceRam();
@@ -539,8 +583,24 @@ nexia.onUpdater((u) => {
 });
 
 // ---------- start ----------
+// ---------- หน้าโหลดตอนเปิดแอป ----------
+const T0 = Date.now();
+function splash(text, pct) { $('spText').textContent = text; if (pct != null) $('spBar').style.width = pct + '%'; }
+async function hideSplash() {
+  splash('พร้อมแล้ว', 100);
+  await new Promise((r) => setTimeout(r, Math.max(250, 1300 - (Date.now() - T0))));
+  const sp = $('splash'); sp.classList.add('out');
+  document.body.classList.add('ready');
+  setTimeout(() => sp.remove(), 700);
+  moveRailInk(); stagger($('homeGrid'), $('hero'));
+}
 (async () => {
-  [S.sys, S.settings, S.launcherLog, S.playing] = await Promise.all([nexia.system(), nexia.getSettings(), nexia.launcherLog(), nexia.gameRunning()]);
-  $('sbVer').textContent = 'v' + S.sys.version; $('sbRam').textContent = 'RAM ' + fmtRam(S.sys.totalRam);
-  await load();
+  splash('กำลังโหลดการตั้งค่า...', 18);
+  try {
+    [S.sys, S.settings, S.launcherLog, S.playing] = await Promise.all([nexia.system(), nexia.getSettings(), nexia.launcherLog(), nexia.gameRunning()]);
+    $('sbVer').textContent = 'v' + S.sys.version; $('sbRam').textContent = 'RAM ' + fmtRam(S.sys.totalRam);
+    splash('กำลังเชื่อมต่อเซิร์ฟเวอร์...', 55);
+    await load();
+  } catch (e) { toast(clean(e), true); }
+  await hideSplash();
 })();

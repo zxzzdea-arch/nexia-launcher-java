@@ -7,6 +7,18 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<!-- ===== Splash ===== -->
+<div id="splash">
+  <div class="spGrid"></div>
+  <div class="spCore">
+    <div class="spRing"></div>
+    <div class="spGlow"></div>
+    <img class="spLogo" src="logo.png" alt="Nexia">
+  </div>
+  <div class="spName"><b>NEXIA</b><span>LAUNCHER</span></div>
+  <div class="spBar"><i id="spBar"></i></div>
+  <div class="spText" id="spText">กำลังเริ่ม...</div>
+</div>
 <svg width="0" height="0" style="position:absolute">
   <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></symbol>
   <symbol id="i-lib" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
@@ -54,7 +66,7 @@
 
 <!-- ===== App ===== -->
 <div id="app" class="hide">
-  <nav class="rail">
+  <nav class="rail"><span class="railInk" id="railInk"></span>
     <img class="logo" src="logo.png" alt="Nexia">
     <button class="railBtn on" data-view="home" title="หน้าหลัก"><svg><use href="#i-home"/></svg></button>
     <button class="railBtn" data-view="library" title="Instances"><svg><use href="#i-lib"/></svg></button>
@@ -75,7 +87,9 @@
             <div class="eyebrow">ยินดีต้อนรับกลับมา</div>
             <h1 class="display" id="helloName">—</h1>
           </div>
-          <button class="btn ghost" id="refreshBtn"><svg><use href="#i-refresh"/></svg>รีเฟรช</button>
+          <button class="btn ghost refresh" id="refreshBtn" title="รีเฟรชรายการ (F5)">
+            <span class="rIco"><svg class="rRing" viewBox="0 0 36 36"><circle cx="18" cy="18" r="16"/></svg><svg class="rArrow"><use href="#i-refresh"/></svg><svg class="rCheck" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span>
+            <span class="rTxt">รีเฟรช</span></button>
         </div>
         <div class="hero" id="hero"></div>
         <div class="sectionHead"><h3>คลัง Instance</h3><span class="muted small" id="homeCount"></span><a class="link" data-go="library">ดูทั้งหมด →</a></div>
@@ -111,7 +125,7 @@
           </div>
         </div>
         <div class="progress hide" id="iProgress"><div class="pRow"><span class="pText" id="iPText"></span><button class="btn ghost sm hide" id="iPCopy"><svg><use href="#i-copy"/></svg>คัดลอก</button><span class="pPct" id="iPPct"></span></div><div class="bar"><i id="iPBar"></i></div></div>
-        <div class="tabs">
+        <div class="tabs"><span class="tabInk" id="tabInk"></span>
           <button class="tab on" data-tab="overview">ภาพรวม</button>
           <button class="tab" data-tab="content">เนื้อหา</button>
           <button class="tab" data-tab="logs">Log</button>

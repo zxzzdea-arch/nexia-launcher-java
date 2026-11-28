@@ -38,6 +38,8 @@
   .chips input{width:auto}
   #toast{position:fixed;right:20px;bottom:20px;background:var(--panel);border:1px solid var(--line);padding:12px 16px;border-radius:10px;display:none;max-width:360px}
   #toast.bad{border-color:var(--bad)}
+  .dup{display:inline-block;margin-left:8px;font-size:11px;padding:1px 8px;border-radius:99px;color:var(--bad);border:1px solid #4a2222;background:#2a1212}
+  tr.dupRow td{background:#1a1010}
   .bar{height:6px;background:#0d0d0f;border-radius:99px;overflow:hidden;margin-top:8px}
   .bar i{display:block;height:100%;width:0;background:var(--acc);transition:width .15s}
   .hide{display:none}
@@ -152,6 +154,7 @@
         <div><label>เลือกไฟล์</label><input type="file" id="upFiles" multiple></div>
         <div><label>หรือเลือกทั้งโฟลเดอร์ (เก็บโครงสร้างย่อย)</label><input type="file" id="upFolder" webkitdirectory></div>
       </div>
+      <label class="flex muted" style="margin-top:12px;gap:8px;font-size:13px"><input type="checkbox" id="upReplace" checked style="width:auto"> อัปมอดเวอร์ชันใหม่ → ลบเวอร์ชันเก่าของมอดเดียวกันให้อัตโนมัติ</label>
       <div class="flex" style="margin-top:12px"><button class="btn" id="doUpload">อัปโหลด</button><span class="muted" id="upState"></span></div>
       <div class="bar"><i id="upBar"></i></div>
       <p class="muted">ไฟล์ใน <code>mods/</code> ของผู้เล่นที่ไม่มีในลิสต์นี้จะถูกลบตอนอัปเดต (กันใส่มอดเอง) ไฟล์ละไม่เกิน 100MB</p>
@@ -326,11 +329,24 @@ async function openFiles(id){
   fileInst = id; $('fileInstName').textContent = instances.find(i => i.id === id)?.name || id;
   $('filePanel').classList.remove('hide'); await loadFiles(); $('filePanel').scrollIntoView({behavior:'smooth'});
 }
+// ชื่อหลักของมอด (ตัดเลขเวอร์ชัน/loader ออก) เช่น letsdo-bakery-forge-1.1.15.jar → letsdo-bakery
+function modKey(p){
+  const parts = p.split('/'); const name = parts.pop().replace(/\.jar$/i,'').toLowerCase();
+  const toks = name.split(/[-_+\s]+/).filter(t => t && !/^v?\d+(\.\d+)+[\w.]*$/.test(t) && !/^\d+$/.test(t) && !/^mc\d/.test(t)
+    && !/^(forge|neoforge|fabric|quilt|all|universal|client|server|mod|release|beta|alpha)$/.test(t));
+  return parts.join('/') + '/' + (toks.join('-') || name);
+}
+const isModJar = (p) => /^mods\/[^/]+\.jar$/i.test(p);
+let currentFiles = [];
 async function loadFiles(){
-  const files = await api('/instances/'+fileInst+'/files');
-  $('fileRows').innerHTML = files.map(f => `<tr><td><code>${esc(f.path)}</code></td><td>${size(f.size)}</td>
-    <td style="text-align:right"><button class="btn bad" data-delfile="${esc(f.path)}">ลบ</button></td></tr>`).join('')
-    || '<tr><td colspan="3" class="muted">ยังไม่มีไฟล์</td></tr>';
+  const files = currentFiles = await api('/instances/'+fileInst+'/files');
+  const cnt = {}; files.filter(f => isModJar(f.path)).forEach(f => { const k = modKey(f.path); cnt[k] = (cnt[k]||0) + 1; });
+  const dups = Object.values(cnt).filter(n => n > 1).length;
+  $('fileRows').innerHTML = (dups ? `<tr class="dupRow"><td colspan="3" style="color:var(--bad)">⚠ พบมอดที่น่าจะซ้ำกัน ${dups} ชุด (คนละเวอร์ชัน) — ลบเวอร์ชันเก่าออก ไม่งั้นเกมแครช</td></tr>` : '') + (files.map(f => {
+    const dup = isModJar(f.path) && cnt[modKey(f.path)] > 1;
+    return `<tr class="${dup?'dupRow':''}"><td><code>${esc(f.path)}</code>${dup?'<span class="dup">ซ้ำ?</span>':''}</td><td>${size(f.size)}</td>
+    <td style="text-align:right"><button class="btn bad" data-delfile="${esc(f.path)}">ลบ</button></td></tr>`;
+  }).join('') || '<tr><td colspan="3" class="muted">ยังไม่มีไฟล์</td></tr>');
 }
 $('closeFiles').onclick = () => $('filePanel').classList.add('hide');
 $('fileRows').onclick = guard(async (e) => {
@@ -352,6 +368,20 @@ $('doUpload').onclick = guard(async () => {
   if (!jobs.length) return toast('ยังไม่ได้เลือกไฟล์', true);
   const tooBig = jobs.find(j => j.file.size > 100 * 1048576);
   if (tooBig) return toast(tooBig.path + ' ใหญ่เกิน 100MB', true);
+  // หาเวอร์ชันเก่าของมอดเดียวกันที่จะถูกแทนที่
+  const replace = [];
+  if ($('upReplace').checked) {
+    const newPaths = new Set(jobs.map(j => j.path));
+    for (const j of jobs) {
+      if (!isModJar(j.path)) continue;
+      const k = modKey(j.path);
+      for (const f of currentFiles) if (isModJar(f.path) && !newPaths.has(f.path) && modKey(f.path) === k && !replace.some(r => r.old === f.path)) replace.push({ old: f.path, by: j.path });
+    }
+    const sameBatch = {}; jobs.filter(j => isModJar(j.path)).forEach(j => { const k = modKey(j.path); (sameBatch[k] = sameBatch[k] || []).push(j.path); });
+    const clash = Object.values(sameBatch).filter(l => l.length > 1);
+    if (clash.length && !confirm('ไฟล์ที่เลือกมีมอดเดียวกันหลายเวอร์ชัน:\n' + clash.map(l => '• ' + l.join('  /  ')).join('\n') + '\n\nอัปโหลดต่อไหม?')) return;
+    if (replace.length && !confirm('จะลบเวอร์ชันเก่าเหล่านี้หลังอัปโหลดเสร็จ:\n' + replace.map(r => '• ' + r.old.split('/').pop() + '  →  ' + r.by.split('/').pop()).join('\n') + '\n\nตกลง = แทนที่ · ยกเลิก = ไม่อัปโหลด')) return;
+  }
   $('doUpload').disabled = true;
   try {
     for (let n = 0; n < jobs.length; n++) {
@@ -362,7 +392,11 @@ $('doUpload').onclick = guard(async () => {
       await api(`/instances/${fileInst}/file?path=${encodeURIComponent(j.path)}&sha1=${hash}`, { method:'PUT', body: buf, headers:{'Content-Type':'application/octet-stream'} });
       $('upBar').style.width = ((n+1)/jobs.length*100) + '%';
     }
-    toast(`อัปโหลด ${jobs.length} ไฟล์แล้ว`); $('upState').textContent = 'เสร็จแล้ว ✓';
+    for (const r of replace) {
+      $('upState').textContent = 'ลบเวอร์ชันเก่า ' + r.old.split('/').pop();
+      await api('/instances/'+fileInst+'/file?path='+encodeURIComponent(r.old), {method:'DELETE'});
+    }
+    toast(`อัปโหลด ${jobs.length} ไฟล์แล้ว` + (replace.length ? ` · แทนที่เวอร์ชันเก่า ${replace.length} ไฟล์` : '')); $('upState').textContent = 'เสร็จแล้ว ✓';
   } finally {
     $('doUpload').disabled = false; $('upFiles').value = ''; $('upFolder').value = '';
     await loadFiles(); await loadInstances();

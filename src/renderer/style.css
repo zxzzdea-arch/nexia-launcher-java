@@ -334,3 +334,10 @@ input[type=range]::-webkit-slider-thumb:hover{box-shadow:0 0 0 8px rgba(255,255,
 .pill.bad{background:rgba(255,107,107,.12);color:var(--bad);border-color:rgba(255,107,107,.35);white-space:nowrap}
 .card,.instCard,.libCard{transition:transform .2s cubic-bezier(.2,.7,.2,1),border-color .2s,box-shadow .2s}
 #views{scroll-behavior:smooth}
+
+/* ข้อความทั่วไปเลือก/คัดลอกได้ ปุ่มกับเมนูไม่ต้อง */
+.views,.view,.card,.toast,.progress,.gateCard,.trow,.miRow,.desc,.kv{user-select:text;-webkit-user-select:text}
+button,.btn,.tab,.railBtn,.seg button,.chip,.pill,.sw,.tb{user-select:none;-webkit-user-select:none}
+.pText.wrap{white-space:normal;overflow:visible}
+.pRow{align-items:center}
+::selection{background:rgba(255,255,255,.85);color:#000}

@@ -25,11 +25,17 @@ document.addEventListener('error', (e) => {
 }, true);
 const setHead = (img, acc, size) => { delete img.dataset.fb; img.dataset.name = acc?.name || ''; img.src = headUrl(acc, size); };
 document.querySelectorAll('[data-win]').forEach((b) => (b.onclick = () => nexia.win(b.dataset.win)));
+async function copyText(text) { try { await navigator.clipboard.writeText(text); } catch { const x = Object.assign(document.createElement('textarea'), { value: text }); document.body.append(x); x.select(); document.execCommand('copy'); x.remove(); } }
 function toast(msg, bad, action) {
   const t = $('toast'); t.innerHTML = ''; t.className = 'toast' + (bad ? ' bad' : '');
   t.append(Object.assign(document.createElement('span'), { textContent: msg }));
   if (action) { const b = Object.assign(document.createElement('button'), { className: 'btn primary sm', textContent: action.label }); b.onclick = action.fn; t.append(b); }
-  clearTimeout(t._h); if (!action) t._h = setTimeout(() => t.classList.add('hide'), 4200);
+  if (bad) { // ข้อความ error คัดลอกได้
+    const c = Object.assign(document.createElement('button'), { className: 'btn ghost sm', textContent: 'คัดลอก' });
+    c.onclick = async () => { await copyText(msg); c.textContent = 'คัดลอกแล้ว ✓'; };
+    t.append(c);
+  }
+  clearTimeout(t._h); if (!action) t._h = setTimeout(() => t.classList.add('hide'), bad ? 9000 : 4200);
 }
 function status(text, state) { $('sbText').textContent = text; $('sbDot').className = 'dot ' + (state || ''); }
 
@@ -248,7 +254,10 @@ function renderProgress() {
   $('iProgress').classList.toggle('hide', !show);
   if (!show) return;
   $('iPText').textContent = p.text || '';
+  $('iPText').title = p.text || '';
   $('iPText').style.color = p.stage === 'error' ? 'var(--bad)' : '';
+  $('iPText').classList.toggle('wrap', p.stage === 'error');
+  $('iPCopy').classList.toggle('hide', p.stage !== 'error');
   const det = typeof p.percent === 'number';
   $('iPPct').textContent = det ? Math.round(p.percent * 100) + '%' : '';
   $('iPBar').parentElement.classList.toggle('indet', !det && S.running.has(S.current));
@@ -381,11 +390,12 @@ document.querySelectorAll('[data-log]').forEach((b) => (b.onclick = () => {
   renderConsole(true);
 }));
 $('logFilter').oninput = () => renderConsole();
-$('logCopy').onclick = async () => { await navigator.clipboard.writeText($('iConsole').innerText); toast('คัดลอก log แล้ว'); };
+$('logCopy').onclick = async () => { await copyText($('iConsole').innerText); toast('คัดลอก log แล้ว'); };
+$('iPCopy').onclick = async () => { await copyText($('iPText').textContent); toast('คัดลอกข้อความแล้ว'); };
 const allLines = () => S.launcherLog.map((e) => `[${fmtTime(e.t)}] ${e.line}`);
 function renderAllLog() { const el = $('allConsole'); el._first = true; renderLines(el, allLines(), $('allLogFilter').value, true); }
 $('allLogFilter').oninput = renderAllLog;
-$('allLogCopy').onclick = async () => { await navigator.clipboard.writeText($('allConsole').innerText); toast('คัดลอก log แล้ว'); };
+$('allLogCopy').onclick = async () => { await copyText($('allConsole').innerText); toast('คัดลอก log แล้ว'); };
 let logTimer = null;
 nexia.onLog((e) => {
   S.launcherLog.push(e); if (S.launcherLog.length > 3000) S.launcherLog.shift();

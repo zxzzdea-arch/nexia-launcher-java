@@ -36,6 +36,17 @@
   .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
   .chips label{display:flex;align-items:center;gap:6px;margin:0;padding:5px 10px;border:1px solid var(--line);border-radius:99px;color:var(--text);cursor:pointer}
   .chips input{width:auto}
+  .ichips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+  .ichip{display:inline-flex;align-items:center;gap:6px;font-size:12px;padding:3px 10px 3px 4px;border-radius:99px;border:1px solid var(--line);color:var(--mute);background:none;cursor:pointer;transition:all .18s ease;font-family:inherit}
+  .ichip img,.ichip .ph{width:18px;height:18px;border-radius:5px;object-fit:cover;background:#222;display:inline-grid;place-items:center;font-size:10px;color:#aaa}
+  .ichip:hover{border-color:#555;color:var(--text)}
+  .ichip.on{background:#fff;color:#000;border-color:#fff}
+  .ichip.all{cursor:default;opacity:.55}
+  .ichip.busy{opacity:.4;pointer-events:none}
+  .pchips label{transition:all .15s}
+  .pchips label:has(input:checked){background:#fff;color:#000;border-color:#fff}
+  .pchips label img{width:18px;height:18px;border-radius:4px;image-rendering:pixelated}
+  .pchips input{display:none}
   #toast{position:fixed;right:20px;bottom:20px;background:var(--panel);border:1px solid var(--line);padding:12px 16px;border-radius:10px;display:none;max-width:360px}
   #toast.bad{border-color:var(--bad)}
   .dup{display:inline-block;margin-left:8px;font-size:11px;padding:1px 8px;border-radius:99px;color:var(--bad);border:1px solid #4a2222;background:#2a1212}
@@ -97,12 +108,14 @@
         <input id="newNote" placeholder="โน้ต (ไม่ใส่ก็ได้) เช่น ทีมงาน, จ่ายแล้ว" style="max-width:300px" maxlength="200">
         <button class="btn" id="addPlayer">เพิ่ม</button>
       </div>
-      <p class="muted">ระบบเช็กชื่อกับ Mojang ให้อัตโนมัติ · ผู้เล่นแค่ล็อกอินบัญชีนี้ใน Minecraft Launcher แล้วเปิด Nexia ก็เห็น instance ทันที</p>
+      <label style="margin-top:12px">ให้เข้า instance ไหนบ้าง <span class="muted">(กดเลือก · instance ที่ตั้ง "ทุกคน" จะเห็นอยู่แล้ว)</span></label>
+      <div class="ichips" id="newInsts"></div>
+      <p class="muted">ระบบเช็กชื่อกับ Mojang ให้อัตโนมัติ · ผู้เล่นล็อกอินบัญชี Microsoft นี้ใน Nexia ก็เห็น instance ที่ได้สิทธิ์ทันที</p>
     </div>
     <div class="card">
       <h2>ผู้เล่นทั้งหมด <span class="muted" id="playerCount"></span></h2>
       <div class="flex" style="margin-bottom:10px"><input id="playerSearch" placeholder="ค้นหาชื่อ / โน้ต..." style="max-width:280px"></div>
-      <table><thead><tr><th>ผู้เล่น</th><th style="width:34%">โน้ต</th><th>เพิ่มเมื่อ</th><th></th></tr></thead><tbody id="playerRows"></tbody></table>
+      <table><thead><tr><th>ผู้เล่น</th><th style="width:24%">โน้ต</th><th>เข้าได้ (กดเพื่อเปิด/ปิดสิทธิ์)</th><th>เพิ่มเมื่อ</th><th></th></tr></thead><tbody id="playerRows"></tbody></table>
     </div>
   </section>
 
@@ -139,7 +152,9 @@
         <div class="mnote muted" id="mediaNote">กด "บันทึก" สร้าง instance ก่อน แล้วอัปโหลดรูปได้</div>
       </div>
       <label style="display:flex;gap:8px;align-items:center;color:var(--text)"><input type="checkbox" id="f_all" style="width:auto"> ผู้เล่นใน whitelist ทุกคนเห็น instance นี้</label>
-      <div id="playerPick"><label>เลือกผู้เล่นที่เห็น instance นี้</label><div class="chips" id="f_players"></div></div>
+      <div id="playerPick"><label>ผู้เล่นที่เห็น instance นี้ <span class="muted" id="pickCount"></span></label>
+        <div class="flex" style="margin:6px 0"><input id="pickSearch" placeholder="ค้นหาผู้เล่น..." style="max-width:240px"><button class="btn ghost" type="button" id="pickAll">เลือกทั้งหมด</button><button class="btn ghost" type="button" id="pickNone">ไม่เลือก</button></div>
+        <div class="chips pchips" id="f_players"></div></div>
       <div class="flex" style="margin-top:16px">
         <button class="btn" id="saveInst">บันทึก</button>
         <button class="btn ghost" id="cancelInst">ยกเลิก</button>
@@ -224,10 +239,47 @@ function renderPlayers(){
     <td><div class="flex"><img src="https://mc-heads.net/avatar/${encodeURIComponent(p.uuid || p.name)}/28" width="28" height="28" style="border-radius:6px;image-rendering:pixelated" onerror="this.style.visibility='hidden'">
       <div><b>${esc(p.name)}</b><div class="muted" style="font-size:11px">${p.uuid ? esc(p.uuid) : 'ยังไม่ยืนยันกับ Mojang'}</div></div></div></td>
     <td><input class="note" data-note="${p.id}" value="${esc(p.note || '')}" placeholder="+ เพิ่มโน้ต" maxlength="200"></td>
+    <td><div class="ichips">${instChips(p.id)}</div></td>
     <td title="${esc(dateTh(p.created_at))}">${esc(since(p.created_at))}<div class="muted" style="font-size:11px">${esc(dateTh(p.created_at))}</div></td>
     <td style="text-align:right"><button class="btn bad" data-del="${p.id}">ลบ</button></td></tr>`).join('')
-    || `<tr><td colspan="4" class="muted">${q ? 'ไม่พบผู้เล่น' : 'ยังไม่มีผู้เล่น'}</td></tr>`;
+    || `<tr><td colspan="5" class="muted">${q ? 'ไม่พบผู้เล่น' : 'ยังไม่มีผู้เล่น'}</td></tr>`;
 }
+// ---------- สิทธิ์ราย instance ----------
+const instIco = (i) => i.icon_url ? `<img src="${esc(i.icon_url)}" alt="">` : `<span class="ph">${esc((i.name || '?')[0].toUpperCase())}</span>`;
+function instChips(pid){
+  if (!instances.length) return '<span class="muted">ยังไม่มี instance</span>';
+  return instances.map(i => {
+    if (i.all_players) return `<span class="ichip on all" title="instance นี้เปิดให้ทุกคน (แก้ได้ในแท็บ Instances)">${instIco(i)}${esc(i.name)} · ทุกคน</span>`;
+    const on = (i.players || []).includes(pid);
+    return `<button class="ichip ${on?'on':''}" data-acc="${esc(i.id)}" data-pid="${pid}" title="${on?'กดเพื่อเอาสิทธิ์ออก':'กดเพื่อให้สิทธิ์'}">${instIco(i)}${esc(i.name)}</button>`;
+  }).join('');
+}
+function instBody(i, players){
+  return { name: i.name, description: i.description || '', mc_version: i.mc_version, loader: i.loader, loader_version: i.loader_version || '',
+    ram_mb: i.ram_mb, icon_url: i.icon_url || '', banner_url: i.banner_url || '', all_players: !!i.all_players, players };
+}
+async function setAccess(instId, pid, on){
+  const i = instances.find(x => x.id === instId); if (!i) return;
+  const set = new Set(i.players || []); on ? set.add(pid) : set.delete(pid);
+  await api('/instances/' + instId, { method: 'PUT', json: instBody(i, [...set]) });
+  i.players = [...set];
+}
+$('playerRows').addEventListener('click', guard(async (e) => {
+  const c = e.target.closest('button[data-acc]'); if (!c) return;
+  const on = !c.classList.contains('on'), pid = Number(c.dataset.pid);
+  c.classList.add('busy');
+  try { await setAccess(c.dataset.acc, pid, on); } finally { c.classList.remove('busy'); }
+  c.classList.toggle('on', on); c.title = on ? 'กดเพื่อเอาสิทธิ์ออก' : 'กดเพื่อให้สิทธิ์';
+  const p = players.find(x => x.id === pid);
+  toast(`${on ? 'ให้สิทธิ์' : 'เอาสิทธิ์ออก'} ${p?.name || ''} · ${instances.find(i => i.id === c.dataset.acc)?.name || ''}`);
+  renderInstRows();
+}));
+let newSel = new Set();
+function renderNewInsts(){
+  $('newInsts').innerHTML = instances.filter(i => !i.all_players).map(i => `<button class="ichip ${newSel.has(i.id)?'on':''}" data-new="${esc(i.id)}">${instIco(i)}${esc(i.name)}</button>`).join('')
+    || '<span class="muted">ทุก instance เปิดให้ทุกคนอยู่แล้ว</span>';
+}
+$('newInsts').onclick = (e) => { const b = e.target.closest('[data-new]'); if (!b) return; newSel.has(b.dataset.new) ? newSel.delete(b.dataset.new) : newSel.add(b.dataset.new); renderNewInsts(); };
 $('playerSearch').oninput = renderPlayers;
 $('playerRows').addEventListener('change', guard(async (e) => {
   const inp = e.target.closest('input[data-note]'); if (!inp) return;
@@ -244,12 +296,17 @@ $('newPlayer').onkeydown = (e) => { if (e.key === 'Enter') $('addPlayer').click(
 $('addPlayer').onclick = guard(async () => {
   const name = $('newPlayer').value.trim(); if (!name) return;
   const p = await api('/players', { method:'POST', json:{ name, note: $('newNote').value.trim() } });
-  $('newPlayer').value = ''; $('newNote').value = ''; await loadPlayers(); toast(p.verified ? `เพิ่ม ${p.name} แล้ว ✓` : `เพิ่ม ${p.name} แล้ว (ยังเช็กกับ Mojang ไม่ได้)`);
+  for (const iid of newSel) await setAccess(iid, p.id, true);
+  newSel = new Set(); renderNewInsts();
+  $('newPlayer').value = ''; $('newNote').value = ''; await loadPlayers(); renderInstRows(); toast(p.verified ? `เพิ่ม ${p.name} แล้ว ✓` : `เพิ่ม ${p.name} แล้ว (ยังเช็กกับ Mojang ไม่ได้)`);
 });
 
 // ---------- instances ----------
 async function loadInstances(){
   instances = await api('/instances');
+  renderInstRows(); renderPlayers(); renderNewInsts();
+}
+function renderInstRows(){
   $('instRows').innerHTML = instances.map(i => `<tr>
     <td><div class="flex" style="gap:0">${i.icon_url ? `<img class="thumb" src="${esc(i.icon_url)}">` : '<span class="thumb" style="display:inline-block"></span>'}<div><b>${esc(i.name)}</b><br><span class="muted">${esc(i.id)}</span></div></div></td>
     <td>${esc(i.mc_version)} <span class="tag">${esc(i.loader)} ${esc(i.loader_version)}</span></td>
@@ -259,8 +316,14 @@ async function loadInstances(){
     || '<tr><td colspan="5" class="muted">ยังไม่มี instance</td></tr>';
 }
 function renderPlayerPick(selected){
-  $('f_players').innerHTML = players.map(p => `<label><input type="checkbox" value="${p.id}" ${selected.includes(p.id)?'checked':''}> ${esc(p.name)}</label>`).join('') || '<span class="muted">ยังไม่มีผู้เล่นใน whitelist</span>';
+  $('f_players').innerHTML = players.map(p => `<label data-name="${esc(p.name.toLowerCase())}"><input type="checkbox" value="${p.id}" ${selected.includes(p.id)?'checked':''}><img src="https://mc-heads.net/avatar/${encodeURIComponent(p.uuid || p.name)}/18" onerror="this.style.visibility='hidden'">${esc(p.name)}</label>`).join('') || '<span class="muted">ยังไม่มีผู้เล่นใน whitelist</span>';
+  $('pickSearch').value = ''; pickCount();
 }
+function pickCount(){ const n = $('f_players').querySelectorAll('input:checked').length; $('pickCount').textContent = `(เลือก ${n}/${players.length})`; }
+$('f_players').onchange = pickCount;
+$('pickSearch').oninput = () => { const q = $('pickSearch').value.trim().toLowerCase(); $('f_players').querySelectorAll('label').forEach(l => l.style.display = !q || l.dataset.name.includes(q) ? '' : 'none'); };
+$('pickAll').onclick = () => { $('f_players').querySelectorAll('label').forEach(l => { if (l.style.display !== 'none') l.querySelector('input').checked = true; }); pickCount(); };
+$('pickNone').onclick = () => { $('f_players').querySelectorAll('input').forEach(c => c.checked = false); pickCount(); };
 function openForm(inst){
   editing = inst ? inst.id : null;
   $('instFormTitle').textContent = inst ? 'แก้ไข ' + inst.name : 'สร้าง instance';

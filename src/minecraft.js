@@ -225,14 +225,20 @@ async function syncFiles(acc, inst, files, progress, log = () => {}, opt = {}) {
     if (skip.has(f.path)) continue;
     const c = cache[f.path];
     if (isVaulted(f.path)) {
-      if (c && c.v && c.sha1 === f.sha1 && (await vault.has(inst.id, f.path, f.size))) continue;
+      const ok = await vault.has(inst.id, f.path, f.size);
+      if (ok && c && c.v && c.sha1 === f.sha1) continue;
+      // สถานะหาย/ไม่ตรงแต่ไฟล์ยังอยู่ → ตรวจของจริงก่อน ไม่ต้องโหลดใหม่
+      if (ok) {
+        try { if ((await vault.sha1Of(inst.id, f.path)) === f.sha1) { cache[f.path] = { ...(c || {}), v: 1, sha1: f.sha1, size: f.size }; continue; } } catch {}
+      }
       need.push(f); continue;
     }
+    // ไฟล์อื่น (config ฯลฯ): เกมแก้ไฟล์เองได้ → โหลดใหม่เฉพาะเมื่อไม่มีไฟล์ หรือแอดมินเปลี่ยนไฟล์บนเซิร์ฟเวอร์
     const full = insideDir(dir, f.path);
     let st = null;
     try { st = await fsp.stat(full); } catch {}
-    if (!st || st.size !== f.size) { need.push(f); continue; }
-    if (c && c.size === st.size && c.mtime === st.mtimeMs && c.sha1 === f.sha1) continue;
+    if (!st) { need.push(f); continue; }
+    if (c && c.sha1 === f.sha1) continue;
     const h = await sha1File(full);
     if (h === f.sha1) cache[f.path] = { size: st.size, mtime: st.mtimeMs, sha1: h };
     else need.push(f);

@@ -16,20 +16,33 @@ const MAGIC = Buffer.from('NXV2');
 const HEAD = MAGIC.length + 12, TAG = 16;
 
 let KEY = null;
+// รูปแบบไฟล์ key: "D1" + ข้อมูลที่ล็อกด้วย DPAPI หรือ "R1" + key ดิบ (กรณีเครื่องไม่รองรับ)
+// ห้ามสร้าง key ใหม่ทับของเดิมเด็ดขาด ถ้าอ่านไม่ได้ → เก็บไฟล์เดิมไว้เป็น .bak ก่อน
 function key() {
   if (KEY) return KEY;
   let electron = null;
   try { electron = require('electron'); } catch {}
   const ss = electron?.safeStorage;
+  const canEnc = (() => { try { return !!ss?.isEncryptionAvailable(); } catch { return false; } })();
   const kf = path.join(electron?.app ? electron.app.getPath('userData') : SYS, 'vault.key');
-  try {
-    const raw = fs.readFileSync(kf);
-    KEY = ss?.isEncryptionAvailable() ? Buffer.from(ss.decryptString(raw), 'base64') : raw;
-    if (KEY.length === 32) return KEY;
-  } catch {}
+  let raw = null;
+  try { raw = fs.readFileSync(kf); } catch {}
+  if (raw && raw.length) {
+    const tag = raw.subarray(0, 2).toString();
+    try {
+      if (raw.length === 32 && tag !== 'R1' && tag !== 'D1') KEY = raw; // ไฟล์ดิบจาก v1.2.0
+      else if (tag === 'R1') KEY = Buffer.from(raw.subarray(2).toString(), 'base64');
+      else if (tag === 'D1' && canEnc) KEY = Buffer.from(ss.decryptString(raw.subarray(2)), 'base64');
+      else if (canEnc) KEY = Buffer.from(ss.decryptString(raw), 'base64'); // ไฟล์จาก v1.2.0
+    } catch { KEY = null; }
+    if (KEY && KEY.length === 32) return KEY;
+    try { fs.copyFileSync(kf, kf + '.bak-' + Date.now()); } catch {}
+  }
   KEY = crypto.randomBytes(32);
   fs.mkdirSync(path.dirname(kf), { recursive: true });
-  fs.writeFileSync(kf, ss?.isEncryptionAvailable() ? ss.encryptString(KEY.toString('base64')) : KEY);
+  const b64 = KEY.toString('base64');
+  const data = canEnc ? Buffer.concat([Buffer.from('D1'), ss.encryptString(b64)]) : Buffer.from('R1' + b64);
+  fs.writeFileSync(kf + '.tmp', data); fs.renameSync(kf + '.tmp', kf);
   return KEY;
 }
 const mac = (s, n = 40) => crypto.createHmac('sha256', key()).update(s).digest('hex').slice(0, n);
@@ -80,6 +93,18 @@ async function open(id, rel, dest) {
   await pipeline(fs.createReadStream(f, { start: HEAD, end: st.size - TAG - 1 }), d, fs.createWriteStream(dest));
 }
 
+async function sha1Of(id, rel) {
+  const f = vaultFile(id, rel);
+  const st = await fsp.stat(f);
+  const fd = await fsp.open(f, 'r');
+  const head = Buffer.alloc(HEAD), tag = Buffer.alloc(TAG);
+  await fd.read(head, 0, HEAD, 0); await fd.read(tag, 0, TAG, st.size - TAG); await fd.close();
+  const d = crypto.createDecipheriv('aes-256-gcm', key(), head.subarray(4)); d.setAuthTag(tag);
+  const h = crypto.createHash('sha1');
+  if (st.size > HEAD + TAG) await pipeline(fs.createReadStream(f, { start: HEAD, end: st.size - TAG - 1 }), d, new Transform({ transform(c, _e, cb) { h.update(c); cb(); } }));
+  else d.final();
+  return h.digest('hex');
+}
 async function has(id, rel, plainSize) {
   try { return (await fsp.stat(vaultFile(id, rel))).size === encSize(plainSize); } catch { return false; }
 }
@@ -104,13 +129,15 @@ async function materialize(id, gameDir, rels, progress) {
   await fsp.mkdir(dir, { recursive: true });
   await wipe(gameDir);
   const nonce = crypto.randomBytes(8).toString('hex');
+  const bad = [];
   let i = 0;
   for (const rel of rels) {
-    const name = mac('run\0' + nonce + '\0' + rel, 28) + '.jar';
-    await open(id, rel, path.join(dir, name));
+    const out = path.join(dir, mac('run\0' + nonce + '\0' + rel, 28) + '.jar');
+    try { await open(id, rel, out); }
+    catch { bad.push(rel); await fsp.rm(out, { force: true }).catch(() => {}); await remove(id, rel).catch(() => {}); }
     progress?.(++i, rels.length);
   }
-  hide(path.join(dir, '*.jar'));
+  return bad;
 }
 
 // อ่าน modId จาก jar (ใช้ตอนเข้ารหัส เก็บไว้ในสถานะ)
@@ -137,4 +164,4 @@ function modInfo(file) {
   return out;
 }
 
-module.exports = { seal, open, has, remove, wipe, materialize, modInfo, tmpFile, vaultFile, encSize, ensureSys };
+module.exports = { seal, open, has, sha1Of, remove, wipe, materialize, modInfo, tmpFile, vaultFile, encSize, ensureSys };

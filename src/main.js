@@ -99,6 +99,15 @@ function createWindow() {
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  // คลิกขวา: คัดลอก / วาง / เลือกทั้งหมด
+  win.webContents.on('context-menu', (_e, p) => {
+    const { Menu } = require('electron');
+    const items = [];
+    if (p.isEditable) items.push({ role: 'cut', label: 'ตัด' }, { role: 'copy', label: 'คัดลอก' }, { role: 'paste', label: 'วาง' }, { type: 'separator' }, { role: 'selectAll', label: 'เลือกทั้งหมด' });
+    else if (p.selectionText) items.push({ role: 'copy', label: 'คัดลอก' }, { role: 'selectAll', label: 'เลือกทั้งหมด' });
+    else items.push({ role: 'selectAll', label: 'เลือกทั้งหมด' });
+    Menu.buildFromTemplate(items).popup({ window: win });
+  });
   win.once('ready-to-show', () => win.show());
   win.on('maximize', () => win.webContents.send('maximized', true));
   win.on('unmaximize', () => win.webContents.send('maximized', false));
@@ -245,13 +254,11 @@ ipcMain.handle('instances:play', async (_e, id) => {
         plan.warn.forEach((w) => L('⚠ ' + w, 'warn'));
         if (disabled.size) L(`ปิดใช้งานไว้ ${disabled.size} มอด`);
         progress({ stage: 'mods', text: `กำลังเตรียมมอด 0/${plan.rels.length}...`, percent: 0 });
-        try {
-          await vault.materialize(id, gameDir, plan.rels, (i, t) => progress({ stage: 'mods', text: `กำลังเตรียมมอด ${i}/${t}...`, percent: i / t }));
-        } catch (e) {
+        const bad = await vault.materialize(id, gameDir, plan.rels, (i, t) => progress({ stage: 'mods', text: `กำลังเตรียมมอด ${i}/${t}...`, percent: i / t }));
+        if (bad.length) {
           await vault.wipe(gameDir);
-          const stPath2 = path.join(gameDir, '.nexia-state.json');
-          try { const st = JSON.parse(fs.readFileSync(stPath2, 'utf8')); st.version = 0; st.files = {}; fs.writeFileSync(stPath2, JSON.stringify(st)); } catch {}
-          throw new Error('ไฟล์มอดในเครื่องเสีย — กดเล่นอีกครั้งเพื่อโหลดใหม่');
+          for (const rel of bad) await mc.removeLocal(id, rel); // ลบเฉพาะไฟล์ที่เสีย ไฟล์อื่นเก็บไว้
+          throw new Error(`ไฟล์มอดเสีย ${bad.length} ไฟล์ (${bad.map((r) => r.split('/').pop()).slice(0, 3).join(', ')}) — กดเล่นอีกครั้งเพื่อโหลดเฉพาะไฟล์นั้น`);
         }
       },
     });

@@ -7,6 +7,7 @@ const crypto = require('crypto');
 const { Readable } = require('stream');
 const { pipeline } = require('stream/promises');
 const { API_URL, MANAGED_DIRS, PARALLEL_DOWNLOADS } = require('./config');
+const vault = require('./vault');
 
 const APPDATA = process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming');
 const NEXIA_DIR = path.join(APPDATA, '.nexia');
@@ -66,7 +67,8 @@ function netReason(e) {
   if (/ECONNRESET|EPIPE|UND_ERR_SOCKET|ECONNREFUSED/.test(c) || /terminated|other side closed/i.test(e?.message || '')) return 'การเชื่อมต่อหลุด';
   return e?.message || String(e);
 }
-class Fatal extends Error {} // error ที่ลองใหม่ไปก็ไม่หาย (เช่น ไม่มีสิทธิ์ / ไม่มีไฟล์)
+class Fatal extends Error {}
+const cancelled = () => Object.assign(new Error('CANCELLED'), { cancelled: true }); // error ที่ลองใหม่ไปก็ไม่หาย (เช่น ไม่มีสิทธิ์ / ไม่มีไฟล์)
 
 const STALL_MS = Number(process.env.NEXIA_STALL_MS) || 30000;      // ไม่มีข้อมูลเข้ามา 30 วิ = ถือว่าค้าง
 const CONNECT_MS = 20000;    // รอเซิร์ฟเวอร์ตอบไม่เกิน 20 วิ
@@ -74,7 +76,8 @@ const RETRIES = 5;
 
 // โหลดไฟล์แบบทนทาน: โหลดต่อจาก .part (Range), ลองใหม่อัตโนมัติ, จับเน็ตค้าง, เช็กขนาด+SHA1
 async function download(url, dest, headers = {}, opts = {}) {
-  const { onBytes, size, sha1, log = () => {}, label = path.basename(dest), retries = RETRIES } = opts;
+  const { onBytes, size, sha1, log = () => {}, label = path.basename(dest), retries = RETRIES, signal } = opts;
+  if (signal?.aborted) throw cancelled();
   await fsp.mkdir(path.dirname(dest), { recursive: true });
   const part = dest + '.part';
   let lastErr;
@@ -85,6 +88,8 @@ async function download(url, dest, headers = {}, opts = {}) {
 
     const ctrl = new AbortController();
     let timer = setTimeout(() => ctrl.abort(new Error('timeout')), CONNECT_MS);
+    const onAbort = () => ctrl.abort(cancelled());
+    signal?.addEventListener('abort', onAbort, { once: true });
     const kick = () => { clearTimeout(timer); timer = setTimeout(() => ctrl.abort(new Error('stall')), STALL_MS); };
     try {
       if (size != null && start === size && size > 0) {
@@ -117,10 +122,13 @@ async function download(url, dest, headers = {}, opts = {}) {
         const real = await sha1File(part);
         if (real !== sha1) { await fsp.rm(part, { force: true }); throw new Error('ไฟล์เสีย (SHA1 ไม่ตรง) โหลดใหม่ทั้งไฟล์'); }
       }
+      signal?.removeEventListener('abort', onAbort);
       await renameRetry(part, dest);
       return;
     } catch (e) {
       clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
+      if (signal?.aborted) throw cancelled();
       lastErr = e;
       if (e instanceof Fatal) throw new Error(`${label}: ${e.message}`);
       if (attempt < retries) {
@@ -164,43 +172,73 @@ async function localState(id) {
 }
 
 // ---------------- ซิงก์ไฟล์ ----------------
-async function syncFiles(acc, inst, files, progress, log = () => {}) {
+// มอด (mods/) เก็บเข้ารหัสใน vault · ไฟล์อื่น (config ฯลฯ) วางตรงใน instance
+const isVaulted = (p) => MANAGED_DIRS.some((d) => p.toLowerCase().startsWith(d + '/')) && /\.jar$/i.test(p);
+
+async function syncFiles(acc, inst, files, progress, log = () => {}, opt = {}) {
+  const { signal, skip = new Set() } = opt;
   const dir = instanceDir(inst.id);
   await fsp.mkdir(dir, { recursive: true });
+  await vault.ensureSys();
   const statePath = path.join(dir, '.nexia-state.json');
   const state = await readJson(statePath, { version: 0, files: {} });
   const cache = state.files || {};
-  const wanted = new Set(files.map((f) => f.path.toLowerCase()));
+  const wanted = new Set(files.map((f) => f.path));
 
-  // 1) ลบไฟล์ในโฟลเดอร์ที่คุมแต่ไม่มีใน manifest
-  for (const md of MANAGED_DIRS) {
-    for (const rel of await walk(path.join(dir, md))) {
-      const p = `${md}/${rel}`;
-      if (p.endsWith('.part') && wanted.has(p.slice(0, -5).toLowerCase())) continue; // ไฟล์ที่โหลดค้างไว้ เก็บไว้โหลดต่อ
-      if (!wanted.has(p.toLowerCase())) {
-        await fsp.rm(insideDir(dir, p), { force: true });
-        log('ลบไฟล์ที่ไม่ได้อยู่ใน instance: ' + p, 'warn');
-        delete cache[p];
+  // 1) มอดที่แอดมินลบ/เปลี่ยนเวอร์ชัน → ลบของเก่าออกจากเครื่อง
+  for (const p of Object.keys(cache)) {
+    if (wanted.has(p)) continue;
+    if (cache[p].v) { await vault.remove(inst.id, p); log('ลบมอดเก่า: ' + p.split('/').pop(), 'warn'); }
+    else { try { await fsp.rm(insideDir(dir, p), { force: true }); } catch {} }
+    delete cache[p];
+  }
+  // ไฟล์อื่นในโฟลเดอร์ที่คุม (ไม่ใช่ jar ของเรา) เช่นมอดที่ผู้เล่นใส่เอง — ไม่ใช่ตอนเกมเปิด
+  if (!opt.gameRunning) {
+    for (const md of MANAGED_DIRS) {
+      for (const rel of await walk(path.join(dir, md))) {
+        if (rel.includes('/')) continue; // โฟลเดอร์ย่อย (cache ของมอด) ไม่แตะ
+        const p = `${md}/${rel}`;
+        if (wanted.has(p) && !isVaulted(p)) continue;
+        // ย้ายมอด plain เดิม (จากเวอร์ชันก่อน) เข้า vault แทนการโหลดใหม่
+        const f = files.find((x) => isVaulted(x.path) && x.path.split('/').pop().toLowerCase() === rel.toLowerCase());
+        const full = path.join(dir, md, rel);
+        if (f && !cache[f.path]?.v) {
+          try {
+            const st = await fsp.stat(full);
+            if (st.size === f.size && (await sha1File(full)) === f.sha1) {
+              const info = vault.modInfo(full);
+              await vault.seal(inst.id, f.path, full);
+              cache[f.path] = { v: 1, sha1: f.sha1, size: f.size, ...info };
+              continue;
+            }
+          } catch {}
+        }
+        await fsp.rm(full, { force: true }).catch(() => {});
       }
     }
   }
 
-  // 2) เช็กว่าไฟล์ไหนต้องโหลด (ใช้ cache ขนาด+เวลา จะได้ไม่ต้อง hash ใหม่ทุกครั้ง)
+  // 2) เช็กว่าไฟล์ไหนต้องโหลด
   progress({ stage: 'check', text: 'กำลังตรวจไฟล์...' });
   const need = [];
   for (const f of files) {
+    if (skip.has(f.path)) continue;
+    const c = cache[f.path];
+    if (isVaulted(f.path)) {
+      if (c && c.v && c.sha1 === f.sha1 && (await vault.has(inst.id, f.path, f.size))) continue;
+      need.push(f); continue;
+    }
     const full = insideDir(dir, f.path);
     let st = null;
     try { st = await fsp.stat(full); } catch {}
     if (!st || st.size !== f.size) { need.push(f); continue; }
-    const c = cache[f.path];
     if (c && c.size === st.size && c.mtime === st.mtimeMs && c.sha1 === f.sha1) continue;
     const h = await sha1File(full);
     if (h === f.sha1) cache[f.path] = { size: st.size, mtime: st.mtimeMs, sha1: h };
     else need.push(f);
   }
 
-  // 3) โหลดไฟล์ที่ขาด/เปลี่ยน — ไฟล์ไหนพังจะลองใหม่เอง, ไฟล์อื่นโหลดต่อไม่หยุด
+  // 3) โหลด — ไฟล์ไหนพังจะลองใหม่เอง, ไฟล์อื่นโหลดต่อไม่หยุด
   log(need.length ? `ต้องโหลด ${need.length} ไฟล์ (${(need.reduce((s2, f) => s2 + f.size, 0) / 1048576).toFixed(1)} MB)` : 'ไฟล์ครบแล้ว ไม่ต้องโหลด');
   const total = need.reduce((s2, f) => s2 + f.size, 0);
   const got = new Map();
@@ -211,27 +249,36 @@ async function syncFiles(acc, inst, files, progress, log = () => {}) {
     let d = 0; for (const v of got.values()) d += v;
     progress({ stage: 'download', text, percent: total ? Math.min(1, d / total) : 1 });
   };
-  // บันทึกสถานะทีละไฟล์ — ปิดแอปกลางคันก็ไม่ต้องเช็กใหม่ทั้งหมด
   const saveState = () => (saving = saving.then(() => writeJson(statePath, { ...state, files: cache })).catch(() => {}));
   const queue = [...need];
   const worker = async () => {
     while (queue.length) {
+      if (signal?.aborted) return;
       const f = queue.shift();
-      const full = insideDir(dir, f.path);
+      const vaulted = isVaulted(f.path);
+      const full = vaulted ? vault.tmpFile(inst.id, f.path) : insideDir(dir, f.path);
       const url = `${API_URL.replace(/\/+$/, '')}/api/instances/${encodeURIComponent(inst.id)}/file?path=${encodeURIComponent(f.path)}`;
+      const nice = path.basename(f.path);
       try {
         await download(url, full, authHeaders(acc), {
-          size: f.size, sha1: f.sha1, label: f.path, log,
-          onBytes: (n) => { got.set(f.path, n); emit(`กำลังโหลด ${count + 1}/${need.length}: ${path.basename(f.path)}`); },
-          onRetry: (n, why) => { got.set(f.path, 0); emit(`${why} — ลองใหม่ (${n + 1}/${RETRIES}): ${path.basename(f.path)}`, true); },
+          size: f.size, sha1: f.sha1, label: nice, log, signal,
+          onBytes: (n) => { got.set(f.path, n); emit(`กำลังโหลด ${count + 1}/${need.length}: ${nice}`); },
+          onRetry: (n, why) => { got.set(f.path, 0); emit(`${why} — ลองใหม่ (${n + 1}/${RETRIES}): ${nice}`, true); },
         });
-        const st = await fsp.stat(full);
-        cache[f.path] = { size: st.size, mtime: st.mtimeMs, sha1: f.sha1 };
+        if (vaulted) {
+          const info = vault.modInfo(full);
+          await vault.seal(inst.id, f.path, full);
+          cache[f.path] = { v: 1, sha1: f.sha1, size: f.size, ...info };
+        } else {
+          const st = await fsp.stat(full);
+          cache[f.path] = { size: st.size, mtime: st.mtimeMs, sha1: f.sha1 };
+        }
         got.set(f.path, f.size);
         count++;
-        log('✓ ' + f.path);
+        log('✓ ' + nice);
         saveState();
       } catch (e) {
+        if (e.cancelled || signal?.aborted) return;
         got.set(f.path, 0);
         failed.push(f.path);
         log('✗ ' + e.message, 'error');
@@ -240,14 +287,32 @@ async function syncFiles(acc, inst, files, progress, log = () => {}) {
   };
   await Promise.all(Array.from({ length: Math.min(PARALLEL_DOWNLOADS, need.length) }, worker));
   await saving;
+  if (signal?.aborted) { await writeJson(statePath, { ...state, files: cache }); throw cancelled(); }
   if (failed.length) {
-    await writeJson(statePath, { ...state, files: cache }); // เวอร์ชันยังไม่อัปเดต = ครั้งหน้าจะเช็กใหม่
+    await writeJson(statePath, { ...state, files: cache });
     throw new Error(`โหลดไม่สำเร็จ ${failed.length} ไฟล์ (สำเร็จ ${count}/${need.length}) — กดเล่นอีกครั้งเพื่อโหลดต่อจากที่ค้าง`);
   }
-
-  for (const k of Object.keys(cache)) if (!files.find((f) => f.path === k)) delete cache[k];
   await writeJson(statePath, { ...state, version: inst.version, files: cache });
   return need.length;
 }
 
-module.exports = { download, syncFiles, api, localState, instanceDir, NEXIA_DIR };
+// มอดที่จะใช้เล่น (เปิดใช้งาน + มีใน vault) และปัญหาที่เจอ
+async function modPlan(inst, files, disabled = new Set()) {
+  const state = await localState(inst.id);
+  const cache = state.files || {};
+  const mods = files.filter((f) => isVaulted(f.path) && !disabled.has(f.path));
+  const byId = new Map(), warn = [];
+  for (const f of mods) for (const id of cache[f.path]?.ids || []) { if (!byId.has(id)) byId.set(id, []); byId.get(id).push(f.path.split('/').pop()); }
+  for (const [id, l] of byId) if (l.length > 1) warn.push(`มอดซ้ำ "${id}": ${l.join(' , ')} — ปิดอันใดอันหนึ่งในแท็บเนื้อหา`);
+  return { rels: mods.map((f) => f.path), warn };
+}
+
+async function removeLocal(id, rel) {
+  await vault.remove(id, rel);
+  const statePath = path.join(instanceDir(id), '.nexia-state.json');
+  const st = await readJson(statePath, { version: 0, files: {} });
+  if (st.files) delete st.files[rel];
+  await writeJson(statePath, st);
+}
+
+module.exports = { download, syncFiles, modPlan, removeLocal, isVaulted, api, localState, instanceDir, NEXIA_DIR, cancelled };

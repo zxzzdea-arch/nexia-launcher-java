@@ -6,7 +6,9 @@ const path = require('path');
 const os = require('os');
 const { spawn } = require('child_process');
 const AdmZip = require('adm-zip');
-const { download } = require('./minecraft');
+const { download, cancelled } = require('./minecraft');
+let SIGNAL = null; // ยกเลิกการเตรียมเกม
+const checkCancel = () => { if (SIGNAL?.aborted) throw cancelled(); };
 
 const APPDATA = process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming');
 const NEXIA_DIR = path.join(APPDATA, '.nexia');
@@ -59,14 +61,16 @@ async function fetchAll(label, jobs, progress, log, n = 16) {
   const q = [...need];
   await Promise.all(Array.from({ length: Math.min(n, q.length) }, async () => {
     while (q.length) {
+      if (SIGNAL?.aborted) return;
       const j = q.shift();
       let got = 0;
       try {
-        await download(j.url, j.dest, {}, { size: j.size, sha1: j.sha1, log, label: path.basename(j.dest), onBytes: (b) => { bytes += b - got; got = b; tick(); } });
+        await download(j.url, j.dest, {}, { size: j.size, sha1: j.sha1, log, signal: SIGNAL, label: path.basename(j.dest), onBytes: (b) => { bytes += b - got; got = b; tick(); } });
         done++; tick();
-      } catch (e) { bytes -= got; failed.push(j); log('✗ ' + e.message, 'error'); }
+      } catch (e) { if (e.cancelled) return; bytes -= got; failed.push(j); log('✗ ' + e.message, 'error'); }
     }
   }));
+  checkCancel();
   if (failed.length) throw new Error(`${label}: โหลดไม่สำเร็จ ${failed.length} ไฟล์ — กดเล่นอีกครั้งเพื่อโหลดต่อ`);
   return need.length;
 }
@@ -166,10 +170,12 @@ async function clientJar(mc, vjson, progress, log) {
 function run(cmd, args, cwd, onLine) {
   return new Promise((resolve, reject) => {
     const p = spawn(cmd, args, { cwd, windowsHide: true });
+    const kill = () => { try { spawn('taskkill', ['/PID', String(p.pid), '/T', '/F'], { windowsHide: true }).on('error', () => p.kill()); } catch { p.kill(); } };
+    SIGNAL?.addEventListener('abort', kill, { once: true });
     const feed = (d) => String(d).split(/\r?\n/).filter(Boolean).forEach(onLine);
     p.stdout.on('data', feed); p.stderr.on('data', feed);
     p.on('error', reject);
-    p.on('close', (code) => (code === 0 ? resolve() : reject(new Error('ตัวติดตั้งจบด้วย code ' + code))));
+    p.on('close', (code) => { SIGNAL?.removeEventListener('abort', kill); if (SIGNAL?.aborted) return reject(cancelled()); code === 0 ? resolve() : reject(new Error('ตัวติดตั้งจบด้วย code ' + code)); });
   });
 }
 
@@ -207,6 +213,7 @@ async function ensureLoader(inst, progress, log) {
     const onLine = (l) => { progress({ stage: 'loader', text: 'Forge: ' + l.slice(0, 90) }); log('[forge] ' + l); };
     try { await run(java, ['-jar', inst_jar, '--installClient', ROOT], CACHE, onLine); }
     catch (e) {
+      if (e.cancelled) throw e;
       log('⚠ ติดตั้ง Forge ไม่สำเร็จ ลองใหม่อีกครั้ง... (' + e.message + ')', 'warn');
       try { await run(java, ['-jar', inst_jar, '--installClient', ROOT], CACHE, onLine); }
       catch (e2) { await fsp.rm(inst_jar, { force: true }); throw new Error('ติดตั้ง Forge ไม่สำเร็จ — เช็กเน็ตแล้วกดอีกครั้ง (' + e2.message + ')'); }
@@ -315,7 +322,8 @@ function scanMods(gameDir, mc) {
 }
 
 // ---------------- เปิดเกม ----------------
-async function launch({ inst, gameDir, auth, ramMb, javaPath, extraArgs, appVersion, progress, log }) {
+async function launch({ inst, gameDir, auth, ramMb, javaPath, extraArgs, appVersion, progress, log, signal, prepareMods }) {
+  SIGNAL = signal || null;
   await fsp.mkdir(gameDir, { recursive: true });
   const versionId = await ensureLoader(inst, progress, log);
   const v = await readVersion(versionId);
@@ -343,7 +351,9 @@ async function launch({ inst, gameDir, auth, ramMb, javaPath, extraArgs, appVers
     logArg = lg.argument.replace('${path}', f);
   }
 
-  for (const w of scanMods(gameDir, inst.mc_version)) log('⚠ ' + w, 'warn');
+  checkCancel();
+  if (prepareMods) await prepareMods();
+  checkCancel();
 
   const sep = ';';
   const classpath = [...cp, jar].join(sep);

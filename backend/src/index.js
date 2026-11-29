@@ -66,6 +66,8 @@ const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
 const WEB_PREFIX = '_web/';   // หน้าเว็บ (download page ที่ /, admin ที่ /admin)
 const REL_PREFIX = '_rel/';   // ไฟล์ติดตั้ง + ไฟล์อัปเดต (เสิร์ฟที่ /dl)
 const MIME = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', json: 'application/json; charset=utf-8', woff2: 'font/woff2', woff: 'font/woff', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', svg: 'image/svg+xml', ico: 'image/x-icon', txt: 'text/plain; charset=utf-8', yml: 'text/yaml; charset=utf-8', yaml: 'text/yaml; charset=utf-8' };
+const SITE_PREFIX = '_site/'; // รูป/คลิปของเว็บ Nexia Studio (เสิร์ฟที่ /files)
+const FILE_NAME = /^[a-z0-9]{6,40}\.(png|jpe?g|webp|gif|mp4|webm|mov)$/;
 const mimeOf = (p) => MIME[(p.split('.').pop() || '').toLowerCase()] || 'application/octet-stream';
 
 export default {
@@ -87,6 +89,11 @@ export default {
         },
       });
     }
+    // รูป/คลิปที่อัปโหลดจากหน้าแอดมินเว็บ Nexia Studio — GET /files/<name>
+    if (parts[0] === 'files' && req.method === 'GET') {
+      if (parts.length !== 2 || !FILE_NAME.test(parts[1])) return err('not found', 404);
+      return serveR2File(req, env, SITE_PREFIX + parts[1], { cacheSeconds: 31536000 });
+    }
     // ไฟล์ติดตั้ง / ไฟล์อัปเดต (สาธารณะ) — GET /dl/<file>
     if (parts[0] === 'dl' && req.method === 'GET') {
       const key = REL_PREFIX + parts.slice(1).join('/');
@@ -98,6 +105,7 @@ export default {
       try {
         if (parts[1] === 'latest' && req.method === 'GET') return await latestInfo(env);
         if (parts[1] === 'admin') return await admin(req, env, url, parts.slice(2));
+        if (parts[1] === 'site') return await siteApi(req, env, url, parts.slice(2));
         return await playerApi(req, env, url, parts.slice(1));
       } catch (e) {
         return err('server error: ' + (e && e.message ? e.message : e), 500);
@@ -393,11 +401,16 @@ async function serveR2File(req, env, key, { count = false, cacheSeconds = 0 } = 
 }
 
 async function serveWeb(req, env, parts) {
+  const url = new URL(req.url);
   let rel = parts.join('/');
+  // หน้าโหลด launcher อยู่ที่ /launcher/ (ต้องมี / ท้าย ไม่งั้นรูป/ฟอนต์หาไม่เจอ)
+  if (rel === 'launcher' || rel === 'download') {
+    if (url.pathname.endsWith('/') && rel === 'launcher') rel = 'launcher/index.html';
+    else return Response.redirect(url.origin + '/launcher/' + url.search, 301);
+  }
   if (rel === '') rel = 'index.html';
   else if (rel === 'admin') rel = 'admin/index.html';
-  else if (rel === 'download') rel = 'index.html';
-  else if (rel.endsWith('/')) rel += 'index.html';
+  else if (!/\.[a-z0-9]{2,5}$/i.test(rel)) rel += '/index.html';
   const isAsset = /\.(woff2?|png|jpe?g|webp|gif|svg|ico|js|css)$/i.test(rel);
   return serveR2File(req, env, WEB_PREFIX + rel, { cacheSeconds: isAsset ? 86400 : 60 });
 }
@@ -438,4 +451,99 @@ async function setPlayers(env, id, players) {
     stmts.push(env.DB.prepare('INSERT OR IGNORE INTO instance_players (instance_id, player_id) VALUES (?, ?)').bind(id, pid));
   }
   await env.DB.batch(stmts);
+}
+
+// ---------------- เว็บ Nexia Studio (แทน MongoDB/Render เดิม) ----------------
+// เก็บเป็น JSON ใน D1 ตาราง site_items · รูป/คลิปเก็บใน R2 (_site/) · แอดมินใช้ ADMIN_TOKEN เดียวกับ launcher
+const SITE_COLS = ['announcements', 'countdowns', 'projects', 'team', 'partners', 'giveaways'];
+const SITE_ID = /^[A-Za-z0-9_-]{1,64}$/;
+const UPLOAD_TYPES = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif', 'video/mp4': 'mp4', 'video/webm': 'webm', 'video/quicktime': 'mov' };
+let siteReady = false;
+async function ensureSite(env) {
+  if (siteReady) return;
+  await env.DB.prepare(
+    'CREATE TABLE IF NOT EXISTS site_items (col TEXT NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY (col, id))'
+  ).run();
+  siteReady = true;
+}
+function isAdmin(req, env) {
+  const a = req.headers.get('Authorization') || '';
+  const t = a.startsWith('Bearer ') ? a.slice(7) : '';
+  return !!env.ADMIN_TOKEN && safeEqual(t, env.ADMIN_TOKEN);
+}
+async function siteApi(req, env, url, p) {
+  await ensureSite(env);
+  const m = req.method;
+  const now = Date.now();
+
+  // ข้อมูลทั้งเว็บในครั้งเดียว (หน้าเว็บโหลดตอนเปิด)
+  if (p[0] === 'all' && m === 'GET') {
+    const { results } = await env.DB.prepare('SELECT col, data FROM site_items ORDER BY created_at DESC').all();
+    const out = { settings: {} };
+    for (const c of SITE_COLS) out[c] = [];
+    for (const r of results) {
+      let d; try { d = JSON.parse(r.data); } catch { continue; }
+      if (r.col === '_settings') out.settings = d; else if (out[r.col]) out[r.col].push(d);
+    }
+    return new Response(JSON.stringify(out), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...CORS } });
+  }
+  if (p[0] === 'me' && m === 'GET') return isAdmin(req, env) ? json({ ok: true, email: 'แอดมิน Nexia' }) : err('รหัสแอดมินไม่ถูกต้อง', 401);
+  if (m !== 'GET' && !isAdmin(req, env)) return err('รหัสแอดมินไม่ถูกต้อง', 401);
+
+  if (p[0] === 'settings') {
+    if (m === 'GET') {
+      const r = await env.DB.prepare("SELECT data FROM site_items WHERE col = '_settings' AND id = 'main'").first();
+      return json(r ? JSON.parse(r.data) : {});
+    }
+    if (m === 'PUT') {
+      const body = await req.text();
+      if (body.length > 200000) return err('ข้อมูลใหญ่เกินไป');
+      let d; try { d = JSON.parse(body); } catch { return err('ข้อมูลไม่ถูกต้อง'); }
+      if (!d || typeof d !== 'object' || Array.isArray(d)) return err('ข้อมูลไม่ถูกต้อง');
+      await env.DB.prepare(
+        `INSERT INTO site_items (col, id, data, created_at, updated_at) VALUES ('_settings', 'main', ?, ?, ?)
+         ON CONFLICT(col, id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at`
+      ).bind(JSON.stringify(d), now, now).run();
+      return json({ ok: true });
+    }
+  }
+
+  // อัปโหลดรูป/คลิป → R2 แล้วคืนลิงก์ /files/<ชื่อ>
+  if (p[0] === 'upload' && m === 'POST') {
+    const type = (req.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase();
+    const ext = UPLOAD_TYPES[type];
+    if (!ext) return err('รองรับเฉพาะรูป (png/jpg/webp/gif) และคลิป (mp4/webm/mov)');
+    const len = Number(req.headers.get('Content-Length') || 0);
+    if (len > 95 * 1048576) return err('ไฟล์ใหญ่เกิน 95MB');
+    const name = now.toString(36) + crypto.randomUUID().replace(/-/g, '').slice(0, 10) + '.' + ext;
+    await env.FILES.put(SITE_PREFIX + name, req.body, { httpMetadata: { contentType: type } });
+    return json({ url: '/files/' + name });
+  }
+
+  const col = p[0];
+  if (SITE_COLS.includes(col)) {
+    if (m === 'GET' && !p[1]) {
+      const { results } = await env.DB.prepare('SELECT data FROM site_items WHERE col = ? ORDER BY created_at DESC').bind(col).all();
+      return json(results.map((r) => JSON.parse(r.data)));
+    }
+    const id = p[1];
+    if (!SITE_ID.test(id || '')) return err('id ไม่ถูกต้อง');
+    if (m === 'PUT') {
+      const body = await req.text();
+      if (body.length > 900000) return err('ข้อมูลใหญ่เกินไป ลองอัปโหลดรูปเป็นไฟล์แทน');
+      let d; try { d = JSON.parse(body); } catch { return err('ข้อมูลไม่ถูกต้อง'); }
+      if (!d || typeof d !== 'object' || Array.isArray(d)) return err('ข้อมูลไม่ถูกต้อง');
+      d.id = id;
+      await env.DB.prepare(
+        `INSERT INTO site_items (col, id, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(col, id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at`
+      ).bind(col, id, JSON.stringify(d), now, now).run();
+      return json({ ok: true, id });
+    }
+    if (m === 'DELETE') {
+      await env.DB.prepare('DELETE FROM site_items WHERE col = ? AND id = ?').bind(col, id).run();
+      return json({ ok: true });
+    }
+  }
+  return err('not found', 404);
 }

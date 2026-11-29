@@ -1,12 +1,13 @@
 name: Build Nexia Launcher
-# กด Run workflow (หรือ push tag v*) → build .exe แล้วปล่อยใน Releases (launcher ที่ลงไว้แล้วจะอัปเดตเอง)
+# กด Run workflow (หรือ push tag v*) → build ตัวติดตั้ง แล้วอัปขึ้น Cloudflare (R2) ของ Nexia เอง
+# launcher ที่ลงไว้แล้วจะเช็ก /dl/latest.yml แล้วอัปเดตเอง · หน้าเว็บก็อัปขึ้นที่เดียวกัน
 on:
   workflow_dispatch:
   push:
     tags: ['v*']
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -17,6 +18,37 @@ jobs:
         with:
           node-version: 20
       - run: npm install
-      - run: npx electron-builder --win --publish always
+
+      - name: Build (ไม่ publish ขึ้น GitHub)
+        run: npx electron-builder --win --publish never
+
+      - name: อัปตัวติดตั้ง + หน้าเว็บ ขึ้น Cloudflare
+        shell: pwsh
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          API: https://nexia-launcher-api.zxzzdea.workers.dev
+          TOKEN: ${{ secrets.ADMIN_TOKEN }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ([string]::IsNullOrWhiteSpace($env:TOKEN)) { throw "ยังไม่ได้ตั้ง secret ADMIN_TOKEN ใน repo (Settings > Secrets and variables > Actions)" }
+          function Put($file, $path, $type) {
+            Write-Host "↑ $path"
+            curl.exe -sS -f -X PUT "$env:API/api/admin/put?path=$path" -H "Authorization: Bearer $env:TOKEN" -H "Content-Type: $type" --data-binary "@$file"
+            if ($LASTEXITCODE -ne 0) { throw "อัปโหลดไม่สำเร็จ: $path" }
+            Write-Host ""
+          }
+          # 1) ไฟล์ติดตั้ง + ไฟล์อัปเดต -> _rel/   (latest.yml, .exe, .7z, .blockmap)
+          Get-ChildItem dist -File | Where-Object { $_.Name -match '\.(exe|7z|blockmap)$' -or $_.Name -eq 'latest.yml' } | ForEach-Object {
+            $t = if ($_.Name.EndsWith('.yml')) { 'text/yaml' } else { 'application/octet-stream' }
+            Put $_.FullName "_rel/$($_.Name)" $t
+          }
+          # 2) หน้าโหลด + asset -> _web/   (เสิร์ฟที่ / ของ Worker)
+          $mime = @{ '.html'='text/html; charset=utf-8'; '.css'='text/css; charset=utf-8'; '.js'='text/javascript; charset=utf-8'; '.woff2'='font/woff2'; '.png'='image/png'; '.webp'='image/webp'; '.jpg'='image/jpeg'; '.jpeg'='image/jpeg'; '.gif'='image/gif'; '.svg'='image/svg+xml'; '.ico'='image/x-icon'; '.txt'='text/plain; charset=utf-8' }
+          $webRoot = (Resolve-Path docs/download).Path
+          Get-ChildItem docs/download -Recurse -File | ForEach-Object {
+            $rel = $_.FullName.Substring($webRoot.Length + 1).Replace('\','/')
+            $t = $mime[$_.Extension.ToLower()]; if (-not $t) { $t = 'application/octet-stream' }
+            Put $_.FullName "_web/$rel" $t
+          }
+          # 3) หน้าแอดมิน -> _web/admin/index.html  (เสิร์ฟที่ /admin)
+          Put (Resolve-Path docs/index.html).Path "_web/admin/index.html" "text/html; charset=utf-8"
+          Write-Host "เสร็จ — หน้าโหลด: $env:API/  ·  แอดมิน: $env:API/admin  ·  ตัวติดตั้ง: $env:API/dl/"

@@ -438,3 +438,24 @@ body.ready #app:not(.hide){animation:appIn .8s var(--ease) both}
 @keyframes appIn{from{opacity:0;transform:scale(.985)}to{opacity:1;transform:none}}
 
 @media (prefers-reduced-motion: reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+
+/* ---------- v1.4: Java / clear ---------- */
+.jsel{width:100%;appearance:none;background:var(--bg2) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%238d8d95' stroke-width='2'%3E%3Cpath d='m2 4 4 4 4-4'/%3E%3C/svg%3E") no-repeat right 14px center;border:1px solid var(--line2);color:var(--text);border-radius:11px;padding:11px 40px 11px 14px;font:inherit;font-size:13.5px;cursor:pointer;transition:border-color .2s}
+.jsel:hover,.jsel:focus{border-color:#55555d;outline:none}
+.jsel option{background:#121214}
+.jinfo{font-size:12.5px;color:var(--mute);margin:10px 2px 12px;line-height:1.6;word-break:break-all}
+.jinfo .ok{color:var(--ok)} .jinfo .bad{color:var(--bad)}
+.jinfo .mono{font-family:"JB Mono",monospace;font-size:11.5px}
+.wrapRow{flex-wrap:wrap;gap:8px}
+.btn.danger{color:var(--bad)}
+.btn.danger:hover{border-color:rgba(255,107,107,.45);background:rgba(255,107,107,.08)}
+.spin{display:inline-block;width:11px;height:11px;border:2px solid #ffffff30;border-top-color:#fff;border-radius:50%;animation:rspin .7s linear infinite;vertical-align:-1px;margin-right:4px}
+.dangerCard{border-color:rgba(255,107,107,.22);background:linear-gradient(180deg,rgba(255,107,107,.04),transparent 60%),var(--card)}
+.btn.hold{position:relative;overflow:hidden;border:1px solid rgba(255,107,107,.45);color:var(--bad);background:rgba(255,107,107,.06);padding:11px 18px;border-radius:11px;font-weight:600;user-select:none;touch-action:none;--h:0}
+.btn.hold .holdFill{position:absolute;inset:0;background:var(--bad);transform-origin:left;transform:scaleX(var(--h));pointer-events:none}
+.btn.hold .holdTxt{position:relative;mix-blend-mode:normal;transition:color .15s}
+.btn.hold.holding{transform:scale(.98)}
+.btn.hold.holding .holdTxt{color:#fff}
+.btn.hold.done{border-color:rgba(134,227,176,.5);color:var(--ok);background:rgba(134,227,176,.08)}
+#t-isettings{display:grid;gap:14px}
+#t-isettings.hide{display:none}

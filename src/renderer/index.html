@@ -61,7 +61,7 @@
     <p class="muted small gErr hide" id="gErr"></p>
     <p class="muted small gHint">ล็อกอินผ่านหน้าเว็บของ Microsoft โดยตรง · Nexia ไม่เห็นและไม่เก็บรหัสผ่าน · ไม่ต้องเปิด Minecraft Launcher</p>
   </div>
-  <div class="gateFoot">© Novalabs Studio</div>
+  <div class="gateFoot">© Nexia Studio</div>
 </section>
 
 <!-- ===== App ===== -->
@@ -170,6 +170,17 @@
             <div class="ramWarn hide" id="iRamWarn">ตั้งเกิน 75% ของแรมเครื่อง อาจทำให้เครื่องค้าง</div>
             <div class="row end"><button class="btn ghost" id="iRamReset">ใช้ค่าเริ่มต้น</button><button class="btn primary" id="iRamSave">บันทึก</button></div>
           </div>
+          <div class="card">
+            <div class="cardHead"><div><div class="cardLabel">Java</div><h4>Java สำหรับ instance นี้</h4></div><span class="pill" id="iJavaNeed"></span></div>
+            <select id="iJavaSel" class="jsel"></select>
+            <div class="jinfo" id="iJavaInfo"></div>
+          </div>
+          <div class="card dangerCard">
+            <div class="cardHead"><div><div class="cardLabel">โซนอันตราย</div><h4>ล้าง instance</h4></div></div>
+            <p class="muted small">ลบทุกอย่างของ instance นี้ในเครื่อง: มอด, config, โลกที่เล่นในเครื่อง (saves), ภาพหน้าจอ, resource pack, การตั้งค่าในเกม และมอดที่ปิดไว้ — แล้วโหลดใหม่ทั้งหมดตอนกดเล่น ใช้เมื่อเกมพังแก้ไม่หาย</p>
+            <div class="row end"><button class="btn ghost sm" id="iOpenDir"><svg><use href="#i-folder"/></svg>เปิดโฟลเดอร์ก่อน (สำรองไฟล์)</button>
+              <button class="btn hold" id="iClear"><span class="holdFill"></span><span class="holdTxt">กดค้างเพื่อล้าง instance</span></button></div>
+          </div>
         </div>
       </section>
 
@@ -204,8 +215,10 @@
           </div>
           <div class="card">
             <div class="cardLabel">Java</div>
-            <p class="muted small">เว้นว่าง = Nexia โหลด Java ที่ถูกเวอร์ชันให้อัตโนมัติ (แนะนำ)</p>
-            <div class="row"><input id="sJava" placeholder="อัตโนมัติ" readonly><button class="btn ghost" id="sJavaPick">เลือก...</button><button class="btn ghost" id="sJavaClear">ล้าง</button></div>
+            <p class="muted small">อัตโนมัติ = Nexia โหลด Java ที่ตรงกับเวอร์ชันเกม และทดสอบก่อนเปิดเกมทุกครั้ง ถ้าพังจะโหลดใหม่หรือหา Java อื่นในเครื่องให้เอง (แนะนำ)</p>
+            <select id="sJavaSel" class="jsel"></select>
+            <div class="jinfo" id="sJavaInfo"></div>
+            <div class="row wrapRow"><button class="btn ghost sm" id="sJavaScan"><svg><use href="#i-refresh"/></svg>สแกนใหม่</button><button class="btn ghost sm" id="sJavaPick"><svg><use href="#i-folder"/></svg>เลือกไฟล์เอง</button><button class="btn ghost sm" id="sJavaTest">ทดสอบ</button><button class="btn ghost sm danger" id="sJavaReinstall">ติดตั้ง Java ใหม่</button></div>
             <label class="lbl">JVM arguments เพิ่มเติม</label>
             <input id="sArgs" class="mono" placeholder="-XX:+UseStringDeduplication">
           </div>

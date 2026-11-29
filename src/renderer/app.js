@@ -335,7 +335,7 @@ function setTab(tab) {
   moveTabInk();
   ['overview', 'content', 'logs', 'isettings'].forEach((t) => $('t-' + t).classList.toggle('hide', t !== tab));
   if (tab === 'logs') renderConsole(true);
-  if (tab === 'isettings') renderInstanceRam();
+  if (tab === 'isettings') { renderInstanceRam(); renderInstanceJava(); }
   if (tab === 'content') renderContent();
 }
 
@@ -542,7 +542,7 @@ function renderSettings() {
   const max = Math.floor(S.sys.totalRam / 256) * 256;
   $('sRamMax').textContent = fmtRam(max);
   setupRange($('sRam'), $('sRamNum'), 0, max, S.settings.defaultRam || 0);
-  $('sJava').value = S.settings.javaPath || ''; $('sArgs').value = S.settings.javaArgs || '';
+  $('sArgs').value = S.settings.javaArgs || ''; renderJavaSettings();
   $('sMin').checked = S.settings.minimizeOnPlay !== false;
   $('sDiscord').checked = S.settings.discordRpc !== false;
   $('sDiscordNote').textContent = S.sys.discordReady ? 'ต้องเปิดแอป Discord บนคอมไว้ · เพื่อน ๆ จะเห็นว่ากำลังเล่น instance ไหน' : 'ยังไม่ได้ใส่ Discord Application ID ใน config.js (ติดต่อผู้พัฒนา)';
@@ -551,12 +551,100 @@ function renderSettings() {
   const wl = S.data.whitelisted !== false;
   $('sWl').textContent = wl ? 'อยู่ใน whitelist' : 'ยังไม่อยู่ใน whitelist'; $('sWl').className = 'pill ' + (wl ? 'ok' : 'no');
 }
-$('sJavaPick').onclick = async () => { const p = await nexia.pickJava(); if (p) $('sJava').value = p; };
-$('sJavaClear').onclick = () => ($('sJava').value = '');
+// ---------- Java ----------
+S.javas = null; S.customJava = '';
+const needJava = (mc) => { const [, a = 0, b = 0] = String(mc || '').split('.').map(Number); return a > 20 || (a === 20 && b >= 5) ? 21 : a >= 18 ? 17 : a === 17 ? 16 : 8; };
+async function loadJavas(force) {
+  if (S.javas && !force) return S.javas;
+  try { S.javas = await nexia.javaDetect(); } catch { S.javas = []; }
+  return S.javas;
+}
+const jLabel = (j) => `Java ${j.version || '?'} · ${j.src}${j.arch === 'x86' ? ' · 32-bit' : ''}${j.ok === false ? ' · ใช้ไม่ได้' : ''}`;
+function fillJavaSelect(sel, current, firstLabel) {
+  const list = S.javas || [];
+  const opts = [`<option value="">${esc(firstLabel)}</option>`];
+  const known = new Set();
+  for (const j of list) { known.add(j.path.toLowerCase()); opts.push(`<option value="${esc(j.path)}" ${j.ok === false ? 'disabled' : ''}>${esc(jLabel(j))}</option>`); }
+  if (current && !known.has(current.toLowerCase())) opts.push(`<option value="${esc(current)}">เลือกเอง · ${esc(current)}</option>`);
+  sel.innerHTML = opts.join(''); sel.value = current || '';
+}
+function javaInfo(el, p, need) {
+  const j = (S.javas || []).find((x) => x.path.toLowerCase() === String(p).toLowerCase());
+  if (!p) { el.innerHTML = need ? `<span class="ok">●</span> โหลด Java ${need} ให้อัตโนมัติ` : '<span class="ok">●</span> เลือก Java ให้อัตโนมัติตามเวอร์ชันเกม'; return; }
+  const bad = j && need && j.major && j.major < need;
+  el.innerHTML = `<span class="${bad ? 'bad' : 'ok'}">●</span> <span class="mono">${esc(p)}</span>${bad ? `<br><span class="bad">Java ${j.major} ใช้กับเกมนี้ไม่ได้ (ต้อง ${need} ขึ้นไป) — ตอนเล่นจะสลับเป็นอัตโนมัติ</span>` : ''}`;
+}
+async function renderJavaSettings(force) {
+  $('sJavaInfo').innerHTML = '<span class="spin"></span> กำลังสแกน Java ในเครื่อง...';
+  await loadJavas(force);
+  fillJavaSelect($('sJavaSel'), S.settings.javaPath || '', 'อัตโนมัติ (แนะนำ)');
+  javaInfo($('sJavaInfo'), $('sJavaSel').value);
+  if (force) toast(`พบ Java ${S.javas.length} ตัวในเครื่อง`);
+}
+$('sJavaSel').onchange = () => javaInfo($('sJavaInfo'), $('sJavaSel').value);
+$('sJavaScan').onclick = () => renderJavaSettings(true);
+$('sJavaPick').onclick = async () => {
+  try { const p = await nexia.pickJava(); if (!p) return; await loadJavas(true); fillJavaSelect($('sJavaSel'), p, 'อัตโนมัติ (แนะนำ)'); javaInfo($('sJavaInfo'), p); toast('เลือก Java แล้ว — กดบันทึกด้านล่าง'); }
+  catch (e) { toast(clean(e), true); }
+};
+$('sJavaTest').onclick = async () => {
+  const p = $('sJavaSel').value;
+  if (!p) return toast('โหมดอัตโนมัติ: Nexia ทดสอบ Java ให้ทุกครั้งก่อนเปิดเกม');
+  const b = $('sJavaTest'); b.disabled = true; b.textContent = 'กำลังทดสอบ...';
+  try { const t = await nexia.javaTest(p); t.ok ? toast(`✓ ใช้ได้ · Java ${t.version} (${t.arch})`) : toast('✗ ใช้ไม่ได้: ' + t.error, true); }
+  finally { b.disabled = false; b.textContent = 'ทดสอบ'; }
+};
+let reArm = 0;
+$('sJavaReinstall').onclick = async () => {
+  if (Date.now() - reArm > 3000) { reArm = Date.now(); toast('กดอีกครั้งเพื่อลบ Java ของ Nexia แล้วโหลดใหม่ตอนเล่น'); return; }
+  reArm = 0;
+  try { await nexia.javaReinstall(); S.javas = null; await renderJavaSettings(true); toast('ลบแล้ว — กดเล่นเพื่อโหลด Java ใหม่'); } catch (e) { toast(clean(e), true); }
+};
+// Java ราย instance
+async function renderInstanceJava() {
+  const i = find(S.current); if (!i) return;
+  const need = needJava(i.mc_version);
+  $('iJavaNeed').textContent = `Minecraft ${i.mc_version} · ต้อง Java ${need}`;
+  await loadJavas();
+  const cur = (S.settings.javaOverrides || {})[i.id] || '';
+  fillJavaSelect($('iJavaSel'), cur, S.settings.javaPath ? 'ตามการตั้งค่าหลัก' : 'ตามการตั้งค่าหลัก (อัตโนมัติ)');
+  javaInfo($('iJavaInfo'), cur || S.settings.javaPath, need);
+}
+$('iJavaSel').onchange = async () => {
+  const p = $('iJavaSel').value, id = S.current;
+  await nexia.javaSetOverride(id, p);
+  S.settings.javaOverrides = { ...(S.settings.javaOverrides || {}) }; if (p) S.settings.javaOverrides[id] = p; else delete S.settings.javaOverrides[id];
+  javaInfo($('iJavaInfo'), p || S.settings.javaPath, needJava(find(id)?.mc_version));
+  toast(p ? 'ตั้ง Java ให้ instance นี้แล้ว' : 'กลับไปใช้ Java ตามการตั้งค่าหลัก');
+};
+// ---------- ล้าง instance (กดค้าง) ----------
+$('iOpenDir').onclick = () => nexia.open(S.current);
+(() => {
+  const b = $('iClear'), HOLD = 1600;
+  let t0 = 0, raf = 0;
+  const reset = () => { cancelAnimationFrame(raf); t0 = 0; b.style.setProperty('--h', 0); b.classList.remove('holding'); };
+  const tick = async () => {
+    const p = Math.min(1, (Date.now() - t0) / HOLD); b.style.setProperty('--h', p);
+    if (p < 1) { raf = requestAnimationFrame(tick); return; }
+    reset(); b.disabled = true; b.querySelector('.holdTxt').textContent = 'กำลังล้าง...';
+    const id = S.current, name = find(id)?.name || id;
+    try {
+      await nexia.clearInstance(id);
+      S.progress[id] = null; S.local = null; S.gameText = ''; S.gameOut = '';
+      await load(true); loadLocal(id);
+      b.classList.add('done'); b.querySelector('.holdTxt').textContent = 'ล้างแล้ว ✓';
+      toast(`ล้าง ${name} แล้ว — กดเล่นเพื่อโหลดใหม่ทั้งหมด`);
+      setTimeout(() => { b.classList.remove('done'); b.querySelector('.holdTxt').textContent = 'กดค้างเพื่อล้าง instance'; }, 2500);
+    } catch (e) { toast(clean(e), true); b.querySelector('.holdTxt').textContent = 'กดค้างเพื่อล้าง instance'; }
+    finally { b.disabled = false; }
+  };
+  b.addEventListener('pointerdown', (e) => { if (b.disabled || e.button !== 0) return; t0 = Date.now(); b.classList.add('holding'); raf = requestAnimationFrame(tick); });
+  ['pointerup', 'pointerleave', 'pointercancel'].forEach((ev) => b.addEventListener(ev, () => { if (t0 && Date.now() - t0 < HOLD) { reset(); toast('กดค้างไว้ให้เต็มแถบเพื่อยืนยัน'); } }));
+})();
 $('sData').onclick = () => nexia.open('data');
 $('sLogout').onclick = async () => { await nexia.logout(); S.data = { instances: [] }; S.current = null; await refreshAccounts(); showLogin(); };
 $('sSave').onclick = async () => {
-  const patch = { defaultRam: Number($('sRam').value), javaPath: $('sJava').value, javaArgs: $('sArgs').value.trim(), minimizeOnPlay: $('sMin').checked, discordRpc: $('sDiscord').checked };
+  const patch = { defaultRam: Number($('sRam').value), javaPath: $('sJavaSel').value, javaArgs: $('sArgs').value.trim(), minimizeOnPlay: $('sMin').checked, discordRpc: $('sDiscord').checked };
   await nexia.setSettings(patch); Object.assign(S.settings, patch);
   S.data.instances.forEach((i) => (i.ram = S.settings.ramOverrides[i.id] || patch.defaultRam || i.ram_mb));
   toast('บันทึกการตั้งค่าแล้ว');

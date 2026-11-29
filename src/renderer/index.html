@@ -143,10 +143,11 @@
             <div class="search"><svg><use href="#i-search"/></svg><input id="contentSearch" placeholder="ค้นหามอด / ไฟล์..."></div>
             <div class="seg" id="contentKinds"></div>
             <span class="muted small" id="contentCount"></span>
+            <button class="btn sm" id="libOpen" title="ลงมอด / shader / resource pack เพิ่มจาก Modrinth"><svg><use href="#i-search"/></svg>คลังเสริม</button>
           </div>
           <div class="modIssues hide" id="modIssues"></div>
           <div class="table" id="contentList"></div>
-          <p class="muted small note"><svg><use href="#i-lock"/></svg>มอดเก็บแบบเข้ารหัสในเครื่อง · ปิดใช้งานหรือลบมอดได้เฉพาะในเครื่องคุณ · มอดที่เพิ่มเองจะถูกลบตอนอัปเดต</p>
+          <p class="muted small note"><svg><use href="#i-lock"/></svg>มอดเก็บแบบเข้ารหัสในเครื่อง · ปิดใช้งานหรือลบมอดได้เฉพาะในเครื่องคุณ · ของเสริมจากคลังเสริมเป็นของคุณเอง ไม่ได้มาจากแอดมิน</p>
         </div>
         <div class="tabBody hide" id="t-logs">
           <div class="logBar">
@@ -253,6 +254,22 @@
       <button class="btn ghost sm on" id="skinRotate">หมุนอัตโนมัติ</button>
       <button class="btn ghost sm on" id="skinWalk">ท่าเดิน</button>
       <button class="btn sm" id="skinChange">เปลี่ยนสกิน ↗</button>
+    </div>
+  </div>
+</div>
+<div class="skinModal hide" id="libModal" role="dialog" aria-modal="true" aria-label="คลังของเสริม">
+  <div class="libBox">
+    <div class="libTop">
+      <div><b>คลังของเสริม</b> <span class="muted small" id="libFor"></span><div class="muted small">จาก Modrinth · เลือกรุ่นที่ตรงกับ instance ให้อัตโนมัติ</div></div>
+      <button class="btn icon sm" id="libX" title="ปิด">✕</button>
+    </div>
+    <div class="libBar">
+      <div class="seg" id="libKinds"><button data-k="mod" class="on">มอด</button><button data-k="shader">Shader</button><button data-k="resourcepack">Resource Pack</button></div>
+      <div class="search"><svg><use href="#i-search"/></svg><input id="libQ" placeholder="ค้นหา หรือวางลิงก์ modrinth.com/..."></div>
+    </div>
+    <div class="libMain">
+      <div class="libList" id="libList"></div>
+      <div class="libSide" id="libSide"><div class="libEmpty muted small">เลือกรายการทางซ้ายเพื่อดูรุ่นที่ลงได้</div></div>
     </div>
   </div>
 </div>

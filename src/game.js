@@ -131,6 +131,38 @@ async function ensureJava(component, progress, log) {
   return { javaw, java };
 }
 
+// สำรอง: โหลด Java จาก Adoptium (Temurin) เผื่อ CDN ของ Mojang โดนบล็อก
+async function ensureJavaAdoptium(major, progress, log) {
+  major = major || 8;
+  const base = path.join(RUNTIME, 'adoptium-' + major);
+  const javaw = path.join(base, 'bin', 'javaw.exe');
+  const java = path.join(base, 'bin', 'java.exe');
+  if (exists(javaw)) return { javaw, java };
+  const arch = OS_ARCH === 'x86' ? 'x32' : 'x64';
+  const url = `https://api.adoptium.net/v3/binary/latest/${major}/ga/windows/${arch}/jre/hotspot/normal/eclipse?project=jdk`;
+  const zip = path.join(CACHE, `adoptium-${major}-${arch}.zip`);
+  progress({ stage: 'java', text: `กำลังโหลด Java ${major} จาก Adoptium...` });
+  log('ลองโหลด Java จาก Adoptium (Temurin) แทน Mojang', 'warn');
+  await download(url, zip, {}, { label: `Adoptium JRE ${major}`, log, onBytes: (n) => progress({ stage: 'download', text: `Java ${major} (Adoptium) ${(n / 1048576).toFixed(0)} MB` }) });
+  progress({ stage: 'java', text: 'กำลังแตกไฟล์ Java...' });
+  const z = new AdmZip(zip);
+  await fsp.mkdir(base, { recursive: true });
+  // ไฟล์ในซิปมีโฟลเดอร์บนสุด เช่น jdk-17.0.8+7-jre/ → ตัดออกให้เหลือ bin/, lib/ ...
+  let root = '';
+  for (const e of z.getEntries()) { const m = e.entryName.match(/^([^/]+)\/bin\/javaw\.exe$/i); if (m) { root = m[1] + '/'; break; } }
+  if (!root) throw new Error('ไฟล์ Java จาก Adoptium ไม่สมบูรณ์');
+  for (const e of z.getEntries()) {
+    if (e.isDirectory || !e.entryName.startsWith(root)) continue;
+    const out = path.resolve(base, e.entryName.slice(root.length));
+    if (!out.startsWith(path.resolve(base) + path.sep)) continue;
+    await fsp.mkdir(path.dirname(out), { recursive: true });
+    await fsp.writeFile(out, e.getData());
+  }
+  await fsp.rm(zip, { force: true }).catch(() => {});
+  if (!exists(javaw)) throw new Error('แตกไฟล์ Java แล้วไม่พบ javaw.exe');
+  return { javaw, java };
+}
+
 // เลือก Java: ตัวที่ผู้เล่นเลือก → Java ของ Nexia (ทดสอบก่อน ถ้าพังโหลดใหม่) → Java อื่นในเครื่องที่เวอร์ชันตรง
 async function resolveJava(component, required, progress, log) {
   required = required || 8;
@@ -149,23 +181,35 @@ async function resolveJava(component, required, progress, log) {
     }
     log(p.ok ? `⚠ Java ${p.major} ที่เลือกไว้ใช้กับเกมนี้ไม่ได้ (ต้อง Java ${required} ขึ้นไป) — สลับเป็นอัตโนมัติ` : `⚠ Java ที่เลือกไว้เปิดไม่ได้ (${p.error}) — สลับเป็นอัตโนมัติ`, 'warn');
   }
+  // 1) Java ของ Mojang (ลองโหลด + ทดสอบ, พังแล้วโหลดใหม่ 1 ครั้ง)
+  let mojangErr = '';
   for (let attempt = 1; attempt <= 2; attempt++) {
     try {
       const j = await ensureJava(component, progress, log);
       const p = await ok(j.java);
       if (p.ok) return j;
-      log(`⚠ Java ที่โหลดไว้เปิดไม่ได้ (${p.error}) — ${attempt === 1 ? 'ลบแล้วโหลดใหม่' : 'ลองหา Java อื่นในเครื่อง'}`, 'warn');
+      mojangErr = p.error;
+      log(`⚠ Java ที่โหลดไว้เปิดไม่ได้ (${p.error}) — ${attempt === 1 ? 'ลบแล้วโหลดใหม่' : 'เปลี่ยนไปใช้แหล่งอื่น'}`, 'warn');
       await fsp.rm(path.join(RUNTIME, component || 'jre-legacy'), { recursive: true, force: true }).catch(() => {});
     } catch (e) {
       if (e.cancelled) throw e;
-      log('⚠ ' + e.message, 'warn');
+      mojangErr = e.message; log('⚠ ' + e.message, 'warn');
       break;
     }
   }
+  // 2) Java อื่นในเครื่องที่เวอร์ชันตรง
   progress({ stage: 'java', text: `กำลังหา Java ${required} ในเครื่อง...` });
   const b = await javaMod.bestFor(required);
   if (b) { log(`ใช้ Java ${b.version} จากเครื่อง (${b.src})`, 'warn'); verified.add(b.path); return { javaw: b.path, java: path.join(path.dirname(b.path), 'java.exe') }; }
-  throw new Error(`หา Java ${required} ที่ใช้ได้ไม่เจอ — ลองกด “ติดตั้ง Java ใหม่” ในตั้งค่า หรือเลือก Java เอง`);
+  // 3) โหลดจาก Adoptium (Temurin) — คนละ CDN กับ Mojang
+  try {
+    const j = await ensureJavaAdoptium(required, progress, log);
+    const p = await ok(j.java);
+    if (p.ok) { log('ใช้ Java จาก Adoptium สำเร็จ', 'ok'); return j; }
+    await fsp.rm(path.join(RUNTIME, 'adoptium-' + required), { recursive: true, force: true }).catch(() => {});
+    log('⚠ Java จาก Adoptium ก็เปิดไม่ได้ (' + p.error + ')', 'warn');
+  } catch (e) { if (e.cancelled) throw e; log('⚠ โหลดจาก Adoptium ไม่ได้: ' + e.message, 'warn'); }
+  throw new Error(`โหลด Java ${required} ไม่สำเร็จจากทุกแหล่ง${mojangErr ? ' (Mojang: ' + mojangErr + ')' : ''} — อาจโดนไฟร์วอลล์/แอนตี้ไวรัสบล็อก ลองปิดแอนตี้ไวรัสชั่วคราว, เปลี่ยนเน็ต, หรือเลือก Java ${required} เองในตั้งค่า`);
 }
 
 // ---------------- versions ----------------

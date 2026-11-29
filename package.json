@@ -1,7 +1,7 @@
 {
   "name": "nexia-launcher",
   "productName": "Nexia Launcher",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "Nexia Launcher — Minecraft Java instance launcher",
   "main": "src/main.js",
   "author": "Nexia Studio",
@@ -44,10 +44,8 @@
     },
     "publish": [
       {
-        "provider": "github",
-        "owner": "zxzzdea-arch",
-        "repo": "nexia-launcher-java",
-        "releaseType": "release"
+        "provider": "generic",
+        "url": "https://nexia-launcher-api.zxzzdea.workers.dev/dl/"
       }
     ],
     "nsisWeb": {

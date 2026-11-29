@@ -1,6 +1,6 @@
 # Nexia Launcher
 
-Minecraft Java launcher ของ Novalabs Studio — instance จากแอดมิน, whitelist ด้วยชื่อ Microsoft, อัปเดตมอดอัตโนมัติ, Discord status
+Minecraft Java launcher ของ Nexia Studio — instance จากแอดมิน, whitelist ด้วยชื่อ Microsoft, อัปเดตมอดอัตโนมัติ, Discord status
 
 - **ดาวน์โหลด:** หน้า [Releases](https://github.com/zxzzdea-arch/nexia-launcher-java/releases/latest) → `Nexia-Launcher-Setup-x.x.x.exe`
 - **หน้าแอดมิน:** https://zxzzdea-arch.github.io/nexia-launcher-java/

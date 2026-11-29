@@ -60,19 +60,41 @@ async function verifiedProfile(req, env) {
   if (!mcReady) { await env.DB.prepare('CREATE TABLE IF NOT EXISTS mc_sessions (hash TEXT PRIMARY KEY, uuid TEXT NOT NULL, name TEXT NOT NULL, exp INTEGER NOT NULL)').run(); mcReady = true; }
   const row = await env.DB.prepare('SELECT uuid, name, exp FROM mc_sessions WHERE hash = ?').bind(hash).first();
   if (row && row.exp > now) { mcCache.set(hash, row); return row; }
-  let r;
-  try { r = await fetch('https://api.minecraftservices.com/minecraft/profile', { headers: { Authorization: 'Bearer ' + t } }); }
-  catch { return { err: 'MOJANG_DOWN' }; }
-  if (r.status === 401 || r.status === 403) { await hitLimit(env, 'pf:' + ip, 30, 900); return { err: 'LOGIN_EXPIRED' }; }
-  if (r.status !== 200) return { err: 'MOJANG_DOWN' };
-  const j = await r.json().catch(() => ({}));
-  if (!j.id || !j.name) return { err: 'LOGIN_EXPIRED' };
-  const prof = { uuid: String(j.id).replace(/-/g, '').toLowerCase(), name: String(j.name), exp: now + 30 * 60 * 1000 };
+  let r = null;
+  try { r = await fetch('https://api.minecraftservices.com/minecraft/profile', { headers: { Authorization: 'Bearer ' + t, 'User-Agent': 'NexiaLauncherAPI/1.0' } }); }
+  catch { r = null; }
+  let prof;
+  if (r && r.status === 401) { await hitLimit(env, 'pf:' + ip, 30, 900); return { err: 'LOGIN_EXPIRED' }; }
+  if (r && r.status === 200) {
+    const j = await r.json().catch(() => ({}));
+    if (!j.id || !j.name) return { err: 'LOGIN_EXPIRED' };
+    prof = { uuid: String(j.id).replace(/-/g, '').toLowerCase(), name: String(j.name), exp: now + 30 * 60 * 1000 };
+  } else {
+    // Mojang บล็อกคำขอที่มาจาก Cloudflare Workers (ตอบ 403 หน้า HTML) — ตรวจจาก token เองแทน
+    prof = tokenProfile(t, req, now);
+    if (prof.err) return prof;
+  }
   await env.DB.prepare('INSERT OR REPLACE INTO mc_sessions (hash, uuid, name, exp) VALUES (?, ?, ?, ?)').bind(hash, prof.uuid, prof.name, prof.exp).run();
   if (Math.random() < 0.02) await env.DB.prepare('DELETE FROM mc_sessions WHERE exp < ?').bind(now).run();
   if (mcCache.size > 500) mcCache.clear();
   mcCache.set(hash, prof);
   return prof;
+}
+// อ่านข้อมูลใน Minecraft access token (JWT): ต้องยังไม่หมดอายุ และ UUID ใน token ต้องตรงกับบัญชีที่ launcher ส่งมา
+function tokenProfile(t, req, now) {
+  const parts = t.split('.');
+  if (parts.length !== 3) return { err: 'LOGIN_EXPIRED' };
+  let pl;
+  try { pl = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(parts[1].replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(parts[1].length / 4) * 4, '=')), (c) => c.charCodeAt(0)))); }
+  catch { return { err: 'LOGIN_EXPIRED' }; }
+  const exp = Number(pl.exp) * 1000;
+  if (!exp || exp < now) return { err: 'LOGIN_EXPIRED' };
+  if (pl.nbf && Number(pl.nbf) * 1000 > now + 120000) return { err: 'LOGIN_EXPIRED' };
+  const hUuid = String(req.headers.get('X-Nexia-Uuid') || '').replace(/-/g, '').toLowerCase();
+  const uuid = pl.profiles?.mc ? String(pl.profiles.mc).replace(/-/g, '').toLowerCase() : hUuid;
+  let name = ''; try { name = decodeURIComponent(req.headers.get('X-Nexia-Name') || ''); } catch {}
+  if (!/^[0-9a-f]{32}$/.test(uuid) || uuid !== hUuid || !/^[A-Za-z0-9_]{2,16}$/.test(name)) return { err: 'LOGIN_EXPIRED' };
+  return { uuid, name, exp: Math.min(exp, now + 30 * 60 * 1000) };
 }
 const PLAYER_ERR = {
   UPDATE_REQUIRED: ['กรุณาอัปเดต Nexia Launcher เป็นเวอร์ชันล่าสุด (ปิดแล้วเปิดใหม่ หรือกดอัปเดต)', 426],

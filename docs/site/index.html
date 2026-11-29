@@ -418,11 +418,15 @@ footer a:hover{color:var(--text)}
 .sc-bg{position:absolute;inset:0;z-index:0}
 .sc-l{position:absolute;inset:-2%;background-size:cover;background-position:center;opacity:0;transform:scale(1.1);transition:opacity 1.3s var(--ease),transform 8s linear}
 .sc-l.on{opacity:1;transform:scale(1)}
-.sc-l.logo{inset:12% 5% 30% 42%;background-size:contain;background-repeat:no-repeat;background-position:center;filter:brightness(.6)}
-@media (max-width:760px){.sc-l.logo{inset:8% 8% 55% 8%}}
+.sc-l.logo{inset:-15%;background-size:cover;filter:blur(80px) brightness(.32) saturate(1.4)}
 .sc-bg::after{content:"";position:absolute;inset:0;background:linear-gradient(0deg,var(--bg) 2%,#07070ab0 30%,transparent 70%),linear-gradient(90deg,#07070ae0 10%,#07070a66 45%,transparent 75%)}
 .sc-ghost{position:absolute;right:-.04em;top:8%;z-index:1;font-size:clamp(90px,16vw,240px);font-weight:700;letter-spacing:-.05em;color:#ffffff07;-webkit-text-stroke:1px #ffffff18;white-space:nowrap;pointer-events:none;text-transform:uppercase}
-.sc-in{position:relative;z-index:2;width:100%;padding-top:120px;padding-bottom:44px}
+.sc-in{position:relative;z-index:2;width:100%;padding-top:120px;padding-bottom:44px;display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:clamp(24px,5vw,64px);align-items:center}
+.sc-art{display:flex;align-items:center;justify-content:center;min-height:240px}
+.sc-art img{max-width:100%;max-height:min(360px,42vh);object-fit:contain;filter:drop-shadow(0 30px 60px #000c);transition:opacity .6s var(--ease),transform .9s var(--ease)}
+.sc-art.swap img{opacity:0!important;transform:translateY(16px) scale(.96)}
+.sc-thumbs{grid-column:1/-1}
+@media (max-width:760px){.sc-in{grid-template-columns:minmax(0,1fr);padding-top:80px}.sc-art{order:-1;min-height:0}.sc-art img{max-height:170px}}
 .sc-txt{max-width:640px;transition:opacity .5s var(--ease),transform .6s var(--ease)}
 .sc-txt.swap{opacity:0;transform:translateY(16px)}
 .sc-txt .meta{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin:16px 0 10px;font:13px "Mono",monospace;color:#c9c9d0}
@@ -433,14 +437,16 @@ footer a:hover{color:var(--text)}
 .sc-thumbs .lbl{font:12px "Mono",monospace;color:var(--mute);letter-spacing:.2em;text-transform:uppercase;margin-bottom:12px}
 .thumbs{display:flex;gap:12px;overflow-x:auto;padding:4px 2px 10px;scrollbar-width:none;scroll-snap-type:x mandatory}
 .thumbs::-webkit-scrollbar{display:none}
-.th{flex:none;width:168px;aspect-ratio:16/10;border-radius:14px;border:1px solid #ffffff22;background:#000;overflow:hidden;position:relative;cursor:pointer;padding:0;scroll-snap-align:start;transition:border-color .3s,transform .4s var(--spring),box-shadow .3s}
-.th img{width:100%;height:100%;object-fit:contain;padding:12px 12px 24px;opacity:.55;transition:opacity .4s,transform .8s var(--ease)}
-.th span{position:absolute;left:10px;bottom:8px;font-size:12.5px;font-weight:600;text-shadow:0 2px 8px #000;color:#fff;max-width:calc(100% - 20px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.th:hover{transform:translateY(-3px)}
-.th:hover img{opacity:.85;transform:scale(1.05)}
-.th.on{border-color:#fff;box-shadow:0 0 0 1px #fff,0 18px 40px -16px #ffffff60}
-.th.on img{opacity:1}
-.th i{position:absolute;left:0;bottom:0;height:2px;background:#fff;width:0}
+.th{flex:none;width:172px;display:flex;flex-direction:column;gap:9px;background:none;border:0;padding:0;cursor:pointer;text-align:left;scroll-snap-align:start;color:inherit}
+.th .tv{display:block;position:relative;aspect-ratio:16/10;border-radius:14px;border:1px solid #ffffff22;background:#000;overflow:hidden;transition:border-color .3s,transform .4s var(--spring),box-shadow .3s}
+.th .tv img{width:100%;height:100%;object-fit:contain;padding:14px;opacity:.55;transition:opacity .4s,transform .8s var(--ease)}
+.th .tn{font-size:13px;font-weight:600;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 2px;transition:color .3s}
+.th:hover .tv{transform:translateY(-3px)}
+.th:hover .tv img{opacity:.85}
+.th.on .tv{border-color:#fff;box-shadow:0 0 0 1px #fff,0 18px 40px -16px #ffffff60}
+.th.on .tv img{opacity:1}
+.th.on .tn{color:#fff}
+.th i{position:absolute;left:0;bottom:0;height:2px;background:#fff;width:0;z-index:2}
 .th.on i{animation:thProg 7s linear forwards}
 .showcase:hover .th.on i{animation-play-state:paused}
 @keyframes thProg{to{width:100%}}
@@ -493,7 +499,9 @@ header.top{view-transition-name:hdr}
 @keyframes vtIn{from{opacity:0;transform:translateY(16px)}}
 .vt .page.on{animation:none}
 @media (max-width:560px){.members{grid-template-columns:1fr 1fr;gap:10px}.mcard{padding:8px 8px 14px}.mcard h3{font-size:16px}.ncards{grid-template-columns:1fr 1fr;gap:12px}.ncard h3{font-size:15.5px}}
-@media (max-width:640px){.th{width:132px}.sc-in{padding-bottom:30px}.showcase{min-height:auto}}
+.proj .logo,.feat .lg{position:relative}
+.proj .logo img,.feat .lg img{position:absolute;inset:8%;width:84%;height:84%;max-height:none;object-fit:contain;object-position:center}
+@media (max-width:640px){.th{width:136px}.sc-in{padding-bottom:30px}.showcase{min-height:auto}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}main img{opacity:1!important}.mega .ln span,.rv{transform:none!important;opacity:1!important}}
 </style>
 </head>
@@ -554,6 +562,7 @@ header.top{view-transition-name:hdr}
       <div class="sc-ghost" aria-hidden="true">PROJECTS</div>
       <div class="wrap sc-in">
         <div class="sc-txt" id="sc-txt"></div>
+        <div class="sc-art" id="sc-art"></div>
         <div class="sc-thumbs"><div class="lbl">โปรเจกต์ทั้งหมด</div><div class="thumbs" id="sc-thumbs"></div></div>
       </div>
     </section>
@@ -994,7 +1003,7 @@ const VIEWS = {
     if(f){ badge.classList.remove('hidden'); badge.innerHTML = `<span class="dot"></span><b>${f.status === 'open' ? 'เปิดรับสมัคร' : 'LIVE'}</b><span>${esc(f.name)}${f.season ? ' · ' + esc(f.season) : ''}</span>`; }
     else badge.classList.add('hidden');
     $('#hero-feat').innerHTML = f ? `<a class="feat glow lift" href="/projects">
-        <div class="lg">${f.logo ? `<img src="${img(f.logo)}" alt="">` : ''}</div>
+        <div class="lg">${f.logo ? `<img src="${img(f.logo)}" alt="" data-logo>` : ''}</div>
         <div><span class="status ${f.status}">${STATUS[f.status]}</span><h3>${esc(f.name)}</h3>
         <span class="arrow">${f.status==='open' && f.applyOpen && safeUrl(f.applyUrl) ? 'สมัครเข้าร่วม' : 'ดูรายละเอียด'} →</span></div></a>` : '';
     $('#cd-wrap').classList.toggle('hidden', !S.showCountdown);
@@ -1008,7 +1017,7 @@ const VIEWS = {
     const pts = await DB.list('partners');
     $$('[data-ptitle]').forEach(e => e.textContent = S.partnersTitle || 'พันธมิตร');
     $('#h-partners').classList.toggle('hidden', !pts.length);
-    $('#home-partners').innerHTML = pts.map(x => `<a class="pl" href="/partners">${x.logo ? `<img src="${img(x.logo)}" alt="" loading="lazy">` : `<span class="ph"></span>`}${esc(x.name)}</a>`).join('');
+    $('#home-partners').innerHTML = pts.map(x => `<a class="pl" href="/partners">${x.logo ? `<img src="${img(x.logo)}" alt="" loading="lazy" data-logo>` : `<span class="ph"></span>`}${esc(x.name)}</a>`).join('');
     loadLauncher();
   },
   async news(){
@@ -1061,7 +1070,7 @@ const VIEWS = {
     $('#partners-lead').hidden = !S.partnersLead;
     $('#partner-list').innerHTML = p.length ? p.map(x => `
       <article class="partner glow lift rv">
-        ${x.logo ? `<img src="${img(x.logo)}" alt="" loading="lazy">` : `<div class="ph"></div>`}
+        ${x.logo ? `<img src="${img(x.logo)}" alt="" loading="lazy" data-logo>` : `<div class="ph"></div>`}
         <div><h3 class="h-item">${esc(x.name)}</h3><p>${esc(x.desc)}</p></div>
         <div class="end">${safeUrl(x.url) ? `<a class="btn sm" href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.linkLabel || 'เยี่ยมชม')}</a>` : `<span class="btn sm" aria-disabled="true">เร็ว ๆ นี้</span>`}</div>
       </article>`).join('') : `<p class="empty">ยังไม่มีพันธมิตร</p>`;
@@ -1129,7 +1138,7 @@ function annHTML(n, clip){
 function projHTML(p){
   const apply = safeUrl(p.applyUrl) && p.applyOpen && p.status !== 'end';
   return `<article class="proj glow rv ${p.status==='end'?'ended':''}">
-    <div class="logo">${p.logo ? `<img src="${img(p.logo)}" alt="${esc(p.name)}" loading="lazy">` : `<h3>${esc(p.name)}</h3>`}</div>
+    <div class="logo">${p.logo ? `<img src="${img(p.logo)}" alt="${esc(p.name)}" loading="lazy" data-logo>` : `<h3>${esc(p.name)}</h3>`}</div>
     <div>
       <div class="meta"><span class="status ${esc(p.status)}">${STATUS[p.status] || ''}</span>${p.code?`<span>${esc(p.code)}</span>`:''}${p.season?`<span>${esc(p.season)}</span>`:''}</div>
       <h3 class="h-sec">${esc(p.name)}</h3>
@@ -1170,7 +1179,8 @@ function renderShowcase(projects){
   const first = scList.findIndex(p => p.status === 'open');
   scIdx = Math.min(scIdx, scList.length - 1);
   if(!box.dataset.init){ scIdx = first >= 0 ? first : 0; box.dataset.init = 1; }
-  $('#sc-thumbs').innerHTML = scList.map((p,i) => `<button type="button" class="th" data-i="${i}" aria-label="${esc(p.name)}">${p.logo ? `<img src="${img(p.logo)}" alt="" loading="lazy">` : ''}<span>${esc(p.name)}</span><i></i></button>`).join('');
+  $('#sc-thumbs').innerHTML = scList.map((p,i) => `<button type="button" class="th" data-i="${i}" aria-label="${esc(p.name)}"><span class="tv">${p.logo ? `<img src="${img(p.logo)}" alt="" loading="lazy" data-logo>` : ''}<i></i></span><span class="tn">${esc(p.name)}</span></button>`).join('');
+  prepImages();
   $('#sc-thumbs').onclick = e => { const b = e.target.closest('.th'); if(b) showSc(+b.dataset.i, true); };
   box.onmouseenter = () => clearTimeout(scTimer);
   box.onmouseleave = () => queueSc();
@@ -1202,7 +1212,13 @@ function showSc(i, user, first){
       <div class="acts">${canApply ? `<a class="btn" href="${esc(p.applyUrl)}" target="_blank" rel="noopener">สมัครเข้าร่วม</a>` : ''}<a class="btn ${canApply ? 'ghost' : ''}" href="/projects">ดูโปรเจกต์</a>${(p.story||'').trim() ? `<a class="btn ghost" href="/story">อ่านเรื่องราว</a>` : ''}</div>`;
     t.classList.remove('swap');
   };
-  if(first) fill(); else { t.classList.add('swap'); setTimeout(fill, 380); }
+  // โลโก้โปรเจกต์ (ถ้าไม่มีรูปพื้นหลัง) แสดงเต็ม ๆ ข้างข้อความ
+  const art = $('#sc-art');
+  const fillArt = () => {
+    art.innerHTML = bg.logo && bg.src ? `<img src="${esc(bg.src)}" alt="${esc(p.name)}" data-logo>` : '';
+    art.classList.remove('swap'); prepImages();
+  };
+  if(first){ fill(); fillArt(); } else { t.classList.add('swap'); art.classList.add('swap'); setTimeout(() => { fill(); fillArt(); }, 380); }
   $$('#sc-thumbs .th').forEach((b,k) => { b.classList.toggle('on', k === i); const bar = b.querySelector('i'); if(bar){ bar.style.animation = 'none'; void bar.offsetWidth; bar.style.animation = ''; } });
   const on = $(`#sc-thumbs .th[data-i="${i}"]`);
   if(on && user) on.scrollIntoView({behavior:'smooth', inline:'nearest', block:'nearest'});
@@ -1745,8 +1761,9 @@ function openEditor(col, item){
   s.fields.filter(f => f[2] === 'image').forEach(([k]) => {
     const inp = $('#e-' + k), hid = $(`[name="${k}"]`, dlg), pv = $('#e-' + k + '-pv'), note = $('#e-' + k + '-note');
     inp.onchange = async () => {
-      const f = inp.files[0]; if(!f) return;
+      let f = inp.files[0]; if(!f) return;
       setBusy(1); note.textContent = 'กำลังอัปโหลด…';
+      if(k === 'logo' && f.type !== 'image/gif'){ const t = await trimFile(f); if(t !== f) f = new File([t], 'logo.webp', {type: t.type}); }   // ตัดขอบว่างของโลโก้ให้อัตโนมัติ
       try{ hid.value = await uploadMedia(f); pv.src = img(hid.value); note.textContent = ''; }
       catch(e){ note.textContent = ''; toast(e.message || 'อัปโหลดรูปนี้ไม่ได้ ลองไฟล์อื่น'); }
       setBusy(-1);
@@ -1814,10 +1831,64 @@ function reveal(){ $$('.page.on .rv:not(.in), .page.on + * .rv:not(.in)').forEac
 // รูปค่อย ๆ จางขึ้นเมื่อโหลดเสร็จ (ไม่กระพริบ)
 function prepImages(){
   $$('main img:not(.ok)').forEach(i => {
-    const ok = () => { fitImg(i); i.classList.add('ok'); };
+    const ok = () => { fitImg(i); if(i.hasAttribute('data-logo')) trimLogo(i); i.classList.add('ok'); };
     if(i.complete && i.naturalWidth) ok();
     else if(!i.dataset.w){ i.dataset.w = 1; i.addEventListener('load', ok, {once:true}); i.addEventListener('error', () => i.classList.add('ok'), {once:true}); }
   });
+}
+// ตัดขอบว่าง (ดำ/โปร่งใส) รอบโลโก้ออก ให้โลโก้อยู่กลางกรอบพอดี
+function logoBox(el, w, h){
+  const sc = Math.min(1, 256 / Math.max(w, h)), cw = Math.max(1, Math.round(w * sc)), ch = Math.max(1, Math.round(h * sc));
+  const c = document.createElement('canvas'); c.width = cw; c.height = ch;
+  const x = c.getContext('2d', {willReadFrequently:true}); x.drawImage(el, 0, 0, cw, ch);
+  const d = x.getImageData(0, 0, cw, ch).data;
+  const bg = [d[0], d[1], d[2], d[3]];
+  const isBg = i => bg[3] < 20 ? d[i+3] < 20 : (d[i+3] > 200 && Math.abs(d[i]-bg[0]) + Math.abs(d[i+1]-bg[1]) + Math.abs(d[i+2]-bg[2]) < 40);
+  let x0 = cw, y0 = ch, x1 = -1, y1 = -1;
+  for(let yy = 0; yy < ch; yy++) for(let xx = 0; xx < cw; xx++){ if(!isBg((yy * cw + xx) * 4)){ if(xx < x0) x0 = xx; if(xx > x1) x1 = xx; if(yy < y0) y0 = yy; if(yy > y1) y1 = yy; } }
+  if(x1 < 0) return null;
+  const pad = Math.round(Math.max(x1 - x0, y1 - y0) * .04);
+  x0 = Math.max(0, x0 - pad); y0 = Math.max(0, y0 - pad); x1 = Math.min(cw - 1, x1 + pad); y1 = Math.min(ch - 1, y1 + pad);
+  const full = (x1 - x0 + 1) * (y1 - y0 + 1) / (cw * ch) > .9;   // แทบไม่มีขอบว่าง
+  if(full && !(bg[3] < 20 || bg[0] + bg[1] + bg[2] < 45)) return null;
+  const k = 1 / sc;
+  return { dark: bg[3] < 20 || bg[0] + bg[1] + bg[2] < 45, sx: Math.floor(x0 * k), sy: Math.floor(y0 * k), sw: Math.min(w, Math.ceil((x1 - x0 + 1) * k)), sh: Math.min(h, Math.ceil((y1 - y0 + 1) * k)) };
+}
+const trimCache = new Map();
+function cropTo(el, b, type = 'image/webp'){
+  const o = document.createElement('canvas'); const s2 = Math.min(1, 1600 / Math.max(b.sw, b.sh));
+  o.width = Math.max(1, Math.round(b.sw * s2)); o.height = Math.max(1, Math.round(b.sh * s2));
+  const g = o.getContext('2d'); g.drawImage(el, b.sx, b.sy, b.sw, b.sh, 0, 0, o.width, o.height);
+  if(b.key && b.dark){   // พื้นดำทึบ → ทำให้โปร่งใส โลโก้จะกลืนกับพื้นหลังเว็บ ไม่เป็นกล่องดำ
+    const im = g.getImageData(0, 0, o.width, o.height), d = im.data;
+    for(let i = 0; i < d.length; i += 4){ const m = Math.max(d[i], d[i+1], d[i+2]); if(m < 70){ const a = m < 18 ? 0 : (m - 18) / 52; d[i+3] = Math.round(d[i+3] * a); } }
+    g.putImageData(im, 0, 0);
+  }
+  return new Promise(r => o.toBlob(r, type, .92));
+}
+async function trimLogo(i){
+  if(i.dataset.trim) return; i.dataset.trim = 1;
+  const src = i.getAttribute('src') || '';
+  if(!src || /^(data|blob):/.test(src)) return;
+  if(trimCache.has(src)){ const v = trimCache.get(src); if(v) i.src = v; return; }
+  try{
+    let b = logoBox(i, i.naturalWidth, i.naturalHeight);
+    if(!b){ trimCache.set(src, null); return; }
+    b.key = 1;
+    const blob = await cropTo(i, b);
+    const url = blob ? URL.createObjectURL(blob) : null;
+    trimCache.set(src, url); if(url) i.src = url;
+  }catch(e){ trimCache.set(src, null); }   // รูปจากเว็บอื่นที่อ่านพิกเซลไม่ได้ → ใช้ตามเดิม
+}
+async function trimFile(file){
+  try{
+    const url = URL.createObjectURL(file), im = new Image();
+    await new Promise((res, rej) => { im.onload = res; im.onerror = rej; im.src = url; });
+    const b = logoBox(im, im.naturalWidth, im.naturalHeight);
+    const out = b ? await cropTo(im, b) : null;
+    URL.revokeObjectURL(url);
+    return out || file;
+  }catch(e){ return file; }
 }
 // รูปที่สัดส่วนต่างจากกรอบมาก (เช่นโลโก้ยาว ๆ) แสดงเต็มรูปแทนการครอป
 function fitImg(i){

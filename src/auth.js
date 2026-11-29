@@ -81,4 +81,12 @@ function logout() {
   for (const f of [tokFile(), accFile()]) { try { fs.rmSync(f, { force: true }); } catch {} }
 }
 
-module.exports = { readAccount, login, session, logout };
+// Minecraft access token สำหรับยืนยันตัวกับเซิร์ฟเวอร์ Nexia (ไม่ส่งไปที่อื่น)
+async function token() {
+  try {
+    const s = await session();
+    return s?.mc?.mcToken || s?.mc?.mclc?.()?.access_token || null;
+  } catch { return null; }
+}
+
+module.exports = { readAccount, login, session, logout, token };

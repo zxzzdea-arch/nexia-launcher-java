@@ -4,6 +4,7 @@ const fs = require('fs');
 const os = require('os');
 const { spawn } = require('child_process');
 const mc = require('./minecraft');
+mc.setTokenProvider(() => require('./auth').token());
 const game = require('./game');
 const auth = require('./auth');
 const vault = require('./vault');

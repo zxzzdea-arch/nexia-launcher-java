@@ -16,13 +16,21 @@ const INSTANCES_DIR = path.join(NEXIA_DIR, 'instances');
 const instanceDir = (id) => path.join(INSTANCES_DIR, id);
 
 // ---------------- API ----------------
-const authHeaders = (acc) => ({ 'X-Nexia-Name': encodeURIComponent(acc?.name || ''), 'X-Nexia-Uuid': acc?.uuid || '' });
+// ยืนยันตัวตนด้วย Minecraft access token (เซิร์ฟเวอร์เช็กกับ Mojang ว่าเป็นบัญชีนี้จริง — ปลอมชื่อไม่ได้)
+let tokenProvider = async () => null;
+function setTokenProvider(fn) { tokenProvider = fn; }
+async function authHeaders(acc) {
+  const h = { 'X-Nexia-Name': encodeURIComponent(acc?.name || ''), 'X-Nexia-Uuid': acc?.uuid || '' };
+  const t = await tokenProvider().catch(() => null);
+  if (t) h.Authorization = 'Bearer ' + t;
+  return h;
+}
 
 async function api(acc, p, tries = 3) {
   for (let i = 1; ; i++) {
     let res;
     try {
-      res = await fetch(API_URL.replace(/\/+$/, '') + '/api' + p, { headers: authHeaders(acc), signal: AbortSignal.timeout(20000) });
+      res = await fetch(API_URL.replace(/\/+$/, '') + '/api' + p, { headers: await authHeaders(acc), signal: AbortSignal.timeout(20000) });
     } catch (e) {
       if (i >= tries) throw new Error('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ (' + netReason(e) + ')');
       await sleep(1000 * i); continue;
@@ -266,7 +274,7 @@ async function syncFiles(acc, inst, files, progress, log = () => {}, opt = {}) {
       const url = `${API_URL.replace(/\/+$/, '')}/api/instances/${encodeURIComponent(inst.id)}/file?path=${encodeURIComponent(f.path)}`;
       const nice = path.basename(f.path);
       try {
-        await download(url, full, authHeaders(acc), {
+        await download(url, full, await authHeaders(acc), {
           size: f.size, sha1: f.sha1, label: nice, log, signal,
           onBytes: (n) => { got.set(f.path, n); emit(`กำลังโหลด ${count + 1}/${need.length}: ${nice}`); },
           onRetry: (n, why) => { got.set(f.path, 0); emit(`${why} — ลองใหม่ (${n + 1}/${RETRIES}): ${nice}`, true); },
@@ -321,4 +329,4 @@ async function removeLocal(id, rel) {
   await writeJson(statePath, st);
 }
 
-module.exports = { download, syncFiles, modPlan, removeLocal, isVaulted, api, localState, instanceDir, NEXIA_DIR, cancelled };
+module.exports = { setTokenProvider, download, syncFiles, modPlan, removeLocal, isVaulted, api, localState, instanceDir, NEXIA_DIR, cancelled };

@@ -63,6 +63,10 @@ async function canAccess(env, player, instanceId) {
 const INSTANCE_FIELDS = 'id,name,description,mc_version,loader,loader_version,ram_mb,icon_url,banner_url,version,updated_at';
 const MEDIA_KINDS = ['icon', 'banner'];
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
+const WEB_PREFIX = '_web/';   // หน้าเว็บ (download page ที่ /, admin ที่ /admin)
+const REL_PREFIX = '_rel/';   // ไฟล์ติดตั้ง + ไฟล์อัปเดต (เสิร์ฟที่ /dl)
+const MIME = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', json: 'application/json; charset=utf-8', woff2: 'font/woff2', woff: 'font/woff', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', svg: 'image/svg+xml', ico: 'image/x-icon', txt: 'text/plain; charset=utf-8', yml: 'text/yaml; charset=utf-8', yaml: 'text/yaml; charset=utf-8' };
+const mimeOf = (p) => MIME[(p.split('.').pop() || '').toLowerCase()] || 'application/octet-stream';
 
 export default {
   async fetch(req, env) {
@@ -83,14 +87,26 @@ export default {
         },
       });
     }
-    if (parts[0] !== 'api') return json({ name: 'Nexia Launcher API', ok: true });
-
-    try {
-      if (parts[1] === 'admin') return await admin(req, env, url, parts.slice(2));
-      return await playerApi(req, env, url, parts.slice(1));
-    } catch (e) {
-      return err('server error: ' + (e && e.message ? e.message : e), 500);
+    // ไฟล์ติดตั้ง / ไฟล์อัปเดต (สาธารณะ) — GET /dl/<file>
+    if (parts[0] === 'dl' && req.method === 'GET') {
+      const key = REL_PREFIX + parts.slice(1).join('/');
+      const count = url.searchParams.get('src') === 'web' && /\.exe$/i.test(key); // นับเฉพาะคนกดโหลดจากหน้าเว็บ
+      return serveR2File(req, env, key, { count });
     }
+
+    if (parts[0] === 'api') {
+      try {
+        if (parts[1] === 'latest' && req.method === 'GET') return await latestInfo(env);
+        if (parts[1] === 'admin') return await admin(req, env, url, parts.slice(2));
+        return await playerApi(req, env, url, parts.slice(1));
+      } catch (e) {
+        return err('server error: ' + (e && e.message ? e.message : e), 500);
+      }
+    }
+
+    // หน้าเว็บ เสิร์ฟจาก R2 (download page ที่ /, admin ที่ /admin)
+    if (req.method === 'GET') return serveWeb(req, env, parts);
+    return json({ name: 'Nexia Launcher API', ok: true });
   },
 };
 
@@ -177,6 +193,19 @@ async function admin(req, env, url, p) {
   if (!env.ADMIN_TOKEN || !safeEqual(token, env.ADMIN_TOKEN)) return err('รหัสแอดมินไม่ถูกต้อง', 401);
   const m = req.method;
   const now = Date.now();
+
+  // อัปโหลดไฟล์เว็บ/ไฟล์ติดตั้งไป R2 (ใช้โดย build workflow) — path ต้องขึ้นต้น _web/ หรือ _rel/
+  if (p[0] === 'put') {
+    const raw = cleanPath(url.searchParams.get('path'));
+    if (!raw || !(raw.startsWith(WEB_PREFIX) || raw.startsWith(REL_PREFIX))) return err('path ต้องขึ้นต้นด้วย _web/ หรือ _rel/');
+    if (m === 'DELETE') { await env.FILES.delete(raw); return json({ ok: true }); }
+    if (m !== 'PUT') return err('method not allowed', 405);
+    const len = Number(req.headers.get('Content-Length') || 0);
+    if (len > 95 * 1048576) return err('ไฟล์ใหญ่เกิน 95MB');
+    const type = (req.headers.get('Content-Type') || '').split(';')[0].trim() || mimeOf(raw);
+    await env.FILES.put(raw, req.body, { httpMetadata: { contentType: type } });
+    return json({ ok: true, path: raw, size: len });
+  }
 
   // ---- whitelist ผู้เล่น ----
   if (p[0] === 'players') {
@@ -342,6 +371,64 @@ async function admin(req, env, url, p) {
     }
   }
   return err('not found', 404);
+}
+
+// เสิร์ฟไฟล์จาก R2 รองรับ Range (ไฟล์ติดตั้ง + asset หน้าเว็บ)
+async function serveR2File(req, env, key, { count = false, cacheSeconds = 0 } = {}) {
+  const head = await env.FILES.head(key);
+  if (!head) return new Response('ไม่พบไฟล์', { status: 404, headers: { 'Content-Type': 'text/plain; charset=utf-8', ...CORS } });
+  const base = { 'Content-Type': head.httpMetadata?.contentType || mimeOf(key), 'Accept-Ranges': 'bytes', ...CORS };
+  if (cacheSeconds) base['Cache-Control'] = `public, max-age=${cacheSeconds}`;
+  const range = /^bytes=(\d+)-(\d*)$/.exec(req.headers.get('Range') || '');
+  if (range) {
+    const offset = Number(range[1]);
+    const end = range[2] ? Math.min(Number(range[2]), head.size - 1) : head.size - 1;
+    if (offset >= head.size || end < offset) return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${head.size}`, ...CORS } });
+    const part = await env.FILES.get(key, { range: { offset, length: end - offset + 1 } });
+    return new Response(part.body, { status: 206, headers: { ...base, 'Content-Length': String(end - offset + 1), 'Content-Range': `bytes ${offset}-${end}/${head.size}` } });
+  }
+  if (count) await bumpDownloads(env).catch(() => {});
+  const obj = await env.FILES.get(key);
+  return new Response(obj.body, { headers: { ...base, 'Content-Length': String(head.size) } });
+}
+
+async function serveWeb(req, env, parts) {
+  let rel = parts.join('/');
+  if (rel === '') rel = 'index.html';
+  else if (rel === 'admin') rel = 'admin/index.html';
+  else if (rel === 'download') rel = 'index.html';
+  else if (rel.endsWith('/')) rel += 'index.html';
+  const isAsset = /\.(woff2?|png|jpe?g|webp|gif|svg|ico|js|css)$/i.test(rel);
+  return serveR2File(req, env, WEB_PREFIX + rel, { cacheSeconds: isAsset ? 86400 : 60 });
+}
+
+// เวอร์ชันล่าสุดสำหรับหน้าโหลด — อ่านจาก latest.yml ที่ build workflow อัปขึ้น
+async function latestInfo(env) {
+  const obj = await env.FILES.get(REL_PREFIX + 'latest.yml');
+  if (!obj) return json({ error: 'ยังไม่มีเวอร์ชัน' }, 404);
+  const text = await obj.text();
+  const version = (text.match(/^version:\s*(.+)$/m) || [])[1]?.trim();
+  const date = (text.match(/^releaseDate:\s*['\"]?([^'\"\r\n]+)/m) || [])[1]?.trim();
+  const files = [...text.matchAll(/-\s*url:\s*(\S+)[\s\S]*?size:\s*(\d+)/g)].map((mm) => ({ url: mm[1], size: Number(mm[2]) }));
+  const exe = files.find((f) => /\.exe$/i.test(f.url)) || files[0] || {};
+  const downloads = await getDownloads(env).catch(() => null);
+  return json({ version, date, exe: exe.url, size: exe.size, downloads });
+}
+
+let statsReady = false;
+async function ensureStats(env) {
+  if (statsReady) return;
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS stats (key TEXT PRIMARY KEY, n INTEGER NOT NULL DEFAULT 0)').run();
+  statsReady = true;
+}
+async function bumpDownloads(env) {
+  await ensureStats(env);
+  await env.DB.prepare("INSERT INTO stats (key, n) VALUES ('downloads', 1) ON CONFLICT(key) DO UPDATE SET n = n + 1").run();
+}
+async function getDownloads(env) {
+  await ensureStats(env);
+  const row = await env.DB.prepare("SELECT n FROM stats WHERE key = 'downloads'").first();
+  return row ? row.n : 0;
 }
 
 async function setPlayers(env, id, players) {

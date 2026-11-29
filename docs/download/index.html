@@ -236,10 +236,10 @@ footer a:hover{color:var(--text)}
         <span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v12m0 0-5-5m5 5 5-5M5 20h14"/></svg></span>
         <span class="t">ดาวน์โหลดสำหรับ Windows<small id="dlMeta">กำลังโหลดข้อมูลเวอร์ชัน...</small></span>
       </a>
-      <a class="ghost" href="https://github.com/zxzzdea-arch/nexia-launcher-java/releases" target="_blank" rel="noopener">
-        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.53-1.33-1.28-1.69-1.28-1.69-1.05-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.56-.29-5.25-1.28-5.25-5.69 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.42-2.69 5.4-5.26 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z"/></svg>
-        ทุกเวอร์ชัน
-      </a>
+      <button class="ghost" id="copyLink" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/></svg>
+        คัดลอกลิงก์
+      </button>
     </div>
     <div class="meta rv"><span>Windows 10 / 11 · 64-bit</span><span>·</span><span>ตัวติดตั้งเล็ก โหลดส่วนที่เหลือในตัว</span><span>·</span><span>ฟรี</span><span>·</span><span>อัปเดตตัวเองอัตโนมัติ</span></div>
 
@@ -333,7 +333,7 @@ footer a:hover{color:var(--text)}
       <div class="faq">
         <div class="q rv"><button>ล็อกอินแล้วไม่เห็น instance เลย<span class="pm"></span></button><div class="a"><div><p>แปลว่าชื่อในเกมของคุณยังไม่อยู่ใน whitelist หรือยังไม่ได้รับสิทธิ์ instance นั้น ส่งชื่อ Minecraft ให้แอดมิน พอเพิ่มแล้วกดรีเฟรช (F5) ใน Nexia ได้เลย</p></div></div></div>
         <div class="q rv"><button>ต้องใช้ Minecraft Launcher ตัวจริงไหม<span class="pm"></span></button><div class="a"><div><p>ไม่ต้อง Nexia ล็อกอิน Microsoft และเปิดเกมเองทั้งหมด ไฟล์เกมแยกเก็บไว้ที่ <span class="kbd">%APPDATA%\.nexia</span> ไม่ยุ่งกับ .minecraft เดิม</p></div></div></div>
-        <div class="q rv"><button>Windows / Edge เตือนว่าไฟล์อันตราย<span class="pm"></span></button><div class="a"><div><p>เป็นคำเตือนปกติของไฟล์ที่ยังไม่ได้เซ็นรับรองและยังมีคนโหลดไม่เยอะ ตัวติดตั้ง build อัตโนมัติจาก GitHub ของ Nexia Studio กด Keep anyway และ Run anyway ได้ ส่วนการอัปเดตครั้งต่อไปทำในแอป ไม่เตือนอีก</p></div></div></div>
+        <div class="q rv"><button>Windows / Edge เตือนว่าไฟล์อันตราย<span class="pm"></span></button><div class="a"><div><p>เป็นคำเตือนปกติของไฟล์ที่ยังไม่ได้เซ็นรับรองและยังมีคนโหลดไม่เยอะ ตัวติดตั้งเป็นของ Nexia Studio กด Keep anyway และ Run anyway ได้ ส่วนการอัปเดตครั้งต่อไปทำในแอป ไม่เตือนอีก</p></div></div></div>
         <div class="q rv"><button>เกมแครช / เข้าไม่ได้ ทำยังไง<span class="pm"></span></button><div class="a"><div><p>เปิดแท็บ Log ใน instance แล้วกด “คัดลอก” ส่งให้แอดมิน ถ้ามีมอดซ้ำหรือผิดเวอร์ชัน แท็บ “เนื้อหา” จะขึ้นเตือนสีแดงพร้อมปุ่มปิดมอดตัวนั้น</p></div></div></div>
         <div class="q rv"><button>ต้องอัปเดต Nexia เองไหม<span class="pm"></span></button><div class="a"><div><p>ไม่ต้อง Nexia เช็กเวอร์ชันใหม่ทุกครั้งที่เปิด โหลดเองเบื้องหลัง แล้วขึ้นปุ่มให้กดรีสตาร์ทเพื่ออัปเดต</p></div></div></div>
       </div>
@@ -359,17 +359,15 @@ footer a:hover{color:var(--text)}
 <footer>
   <div class="wrap">
     <span>© <span id="yr"></span> Nexia Studio · MC.IN.TH</span>
-    <span><a href="https://github.com/zxzzdea-arch/nexia-launcher-java/releases" target="_blank" rel="noopener">GitHub Releases</a></span>
+    <span>Minecraft Java Edition launcher</span>
   </div>
 </footer>
 <div id="toast"></div>
 
 <script>
-const REPO = 'zxzzdea-arch/nexia-launcher-java';
-const FALLBACK = `https://github.com/${REPO}/releases/latest`;
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-let dlUrl = FALLBACK;
+let dlUrl = '/dl/latest';   // เผื่อข้อมูลเวอร์ชันยังไม่มา
 $('#yr').textContent = new Date().getFullYear();
 
 // ---------- intro ----------
@@ -380,30 +378,34 @@ window.addEventListener('load', () => setTimeout(() => {
   scramble($('.scr'));
 }, reduce ? 0 : 1150));
 
-// ---------- release info ----------
-const fmtMB = (b) => (b / 1048576).toFixed(1) + ' MB';
-const thaiDate = (d) => new Date(d).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: 'numeric' });
-fetch(`https://api.github.com/repos/${REPO}/releases?per_page=30`).then((r) => (r.ok ? r.json() : Promise.reject(r.status))).then((rels) => {
-  rels = rels.filter((r) => !r.draft && !r.prerelease);
-  const latest = rels[0]; if (!latest) throw 0;
-  const exe = latest.assets.find((a) => /\.exe$/i.test(a.name));
-  const total = rels.reduce((s, r) => s + r.assets.filter((a) => /\.exe$/i.test(a.name)).reduce((x, a) => x + a.download_count, 0), 0);
-  const v = latest.tag_name.replace(/^v/, '');
-  if (exe) dlUrl = exe.browser_download_url;
-  $('#dlMeta').textContent = `v${v} · ${exe ? fmtMB(exe.size) : ''} · ${thaiDate(latest.published_at)}`;
+// ---------- ข้อมูลเวอร์ชัน (จากเซิร์ฟเวอร์ Nexia เอง ไม่ผ่าน GitHub) ----------
+const fmtMB = (b) => (b / 1048576).toFixed(b < 10485760 ? 2 : 1) + ' MB';
+const thaiDate = (d) => { try { return new Date(d).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: 'numeric' }); } catch { return ''; } };
+fetch('/api/latest', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : Promise.reject(r.status))).then((d) => {
+  if (!d || !d.version) throw 0;
+  const v = d.version;
+  if (d.exe) dlUrl = '/dl/' + d.exe;
+  $('#dlMeta').textContent = `v${v}${d.size ? ' · ' + fmtMB(d.size) : ''}${d.date ? ' · ' + thaiDate(d.date) : ''}`;
   $$('.dlMeta2').forEach((e) => (e.textContent = `v${v} · Windows · 64-bit`));
-  $('#vBadge').textContent = 'v' + v; $('#vText').textContent = 'เวอร์ชันล่าสุด ออกเมื่อ ' + thaiDate(latest.published_at);
+  $('#vBadge').textContent = 'v' + v; $('#vText').textContent = d.date ? 'เวอร์ชันล่าสุด ออกเมื่อ ' + thaiDate(d.date) : 'เวอร์ชันล่าสุด';
   $('#sVer').textContent = 'v' + v;
-  $('#sSize').textContent = exe ? fmtMB(exe.size) : '—';
-  $('#sDl').dataset.count = total; $('#sDl').textContent = '0';
-  if (statsSeen) countUp($('#sDl'));
+  $('#sSize').textContent = d.size ? fmtMB(d.size) : '—';
+  if (typeof d.downloads === 'number') { $('#sDl').dataset.count = d.downloads; $('#sDl').textContent = '0'; if (statsSeen) countUp($('#sDl')); }
+  else { $('#sDl').textContent = '—'; delete $('#sDl').dataset.count; }
 }).catch(() => {
   $('#dlMeta').textContent = 'Windows 10 / 11 · 64-bit';
+  $('#vText').textContent = 'Nexia Launcher สำหรับ Windows';
   $('#sVer').textContent = 'ล่าสุด'; $('#sSize').textContent = '~1 MB'; $('#sDl').textContent = '—'; delete $('#sDl').dataset.count;
 });
 
 // ---------- download click ----------
 function toast(t) { const el = $('#toast'); el.innerHTML = t; el.classList.add('show'); clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove('show'), 6000); }
+const copyBtn = document.getElementById('copyLink');
+if (copyBtn) copyBtn.addEventListener('click', async () => {
+  const link = location.origin + dlUrl + (dlUrl.includes('?') ? '&' : '?') + 'src=web';
+  try { await navigator.clipboard.writeText(link); } catch { const x = Object.assign(document.createElement('textarea'), { value: link }); document.body.append(x); x.select(); document.execCommand('copy'); x.remove(); }
+  toast('📋 คัดลอกลิงก์โหลดแล้ว — วางแชร์ได้เลย');
+});
 $$('[data-dl]').forEach((a) => a.addEventListener('click', (e) => {
   e.preventDefault();
   if (a.classList.contains('dl')) {
@@ -412,7 +414,7 @@ $$('[data-dl]').forEach((a) => a.addEventListener('click', (e) => {
     Object.assign(rip.style, { width: s + 'px', height: s + 'px', left: e.clientX - r.left - s / 2 + 'px', top: e.clientY - r.top - s / 2 + 'px' });
     a.append(rip); setTimeout(() => rip.remove(), 700);
   }
-  location.href = dlUrl;
+  location.href = dlUrl + (dlUrl.includes('?') ? '&' : '?') + 'src=web';
   toast('⬇️ กำลังดาวน์โหลด… ถ้า Edge เตือน กด <b>⋯ → Keep → Keep anyway</b>');
 }));
 

@@ -32,13 +32,117 @@ function safeEqual(a, b) {
   return r === 0;
 }
 
+// ตัวตนผู้เล่น: launcher ต้องส่ง Minecraft access token (Authorization: Bearer ...) มาด้วย
+// เซิร์ฟเวอร์ถาม Mojang ว่า token นี้เป็นของใครจริง ๆ — ปลอมชื่อ/UUID ใน header ไม่ได้อีกต่อไป
 async function getPlayer(req, env) {
-  const name = decodeURIComponent(req.headers.get('X-Nexia-Name') || '').trim();
-  const uuid = (req.headers.get('X-Nexia-Uuid') || '').replace(/-/g, '').toLowerCase();
-  if (!name && !uuid) return null;
-  return env.DB.prepare(
-    `SELECT id, name FROM players WHERE (uuid != '' AND uuid = ?) OR (uuid = '' AND name = ? COLLATE NOCASE) LIMIT 1`
-  ).bind(uuid, name).first();
+  const prof = await verifiedProfile(req, env);
+  if (!prof) return null;
+  if (prof.err) return prof;
+  let row = await env.DB.prepare(`SELECT id, name, uuid FROM players WHERE uuid != '' AND uuid = ? LIMIT 1`).bind(prof.uuid).first();
+  if (!row) {
+    row = await env.DB.prepare(`SELECT id, name, uuid FROM players WHERE uuid = '' AND name = ? COLLATE NOCASE LIMIT 1`).bind(prof.name).first();
+    if (row) await env.DB.prepare('UPDATE players SET uuid = ?, name = ? WHERE id = ?').bind(prof.uuid, prof.name, row.id).run(); // ผูก UUID จริงไว้เลย
+  }
+  return row || null;
+}
+const mcCache = new Map();
+let mcReady = false;
+async function verifiedProfile(req, env) {
+  const a = req.headers.get('Authorization') || '';
+  if (!a.startsWith('Bearer ')) return { err: 'UPDATE_REQUIRED' };
+  const t = a.slice(7).trim();
+  if (t.length < 20 || t.length > 5000 || /\s/.test(t)) return { err: 'LOGIN_EXPIRED' };
+  const ip = clientIp(req);
+  if (await isLimited(env, 'pf:' + ip, 30)) return { err: 'TOO_MANY' };
+  const hash = await sha256hex(t), now = Date.now();
+  const c = mcCache.get(hash);
+  if (c && c.exp > now) return c;
+  if (!mcReady) { await env.DB.prepare('CREATE TABLE IF NOT EXISTS mc_sessions (hash TEXT PRIMARY KEY, uuid TEXT NOT NULL, name TEXT NOT NULL, exp INTEGER NOT NULL)').run(); mcReady = true; }
+  const row = await env.DB.prepare('SELECT uuid, name, exp FROM mc_sessions WHERE hash = ?').bind(hash).first();
+  if (row && row.exp > now) { mcCache.set(hash, row); return row; }
+  let r;
+  try { r = await fetch('https://api.minecraftservices.com/minecraft/profile', { headers: { Authorization: 'Bearer ' + t } }); }
+  catch { return { err: 'MOJANG_DOWN' }; }
+  if (r.status === 401 || r.status === 403) { await hitLimit(env, 'pf:' + ip, 30, 900); return { err: 'LOGIN_EXPIRED' }; }
+  if (r.status !== 200) return { err: 'MOJANG_DOWN' };
+  const j = await r.json().catch(() => ({}));
+  if (!j.id || !j.name) return { err: 'LOGIN_EXPIRED' };
+  const prof = { uuid: String(j.id).replace(/-/g, '').toLowerCase(), name: String(j.name), exp: now + 30 * 60 * 1000 };
+  await env.DB.prepare('INSERT OR REPLACE INTO mc_sessions (hash, uuid, name, exp) VALUES (?, ?, ?, ?)').bind(hash, prof.uuid, prof.name, prof.exp).run();
+  if (Math.random() < 0.02) await env.DB.prepare('DELETE FROM mc_sessions WHERE exp < ?').bind(now).run();
+  if (mcCache.size > 500) mcCache.clear();
+  mcCache.set(hash, prof);
+  return prof;
+}
+const PLAYER_ERR = {
+  UPDATE_REQUIRED: ['กรุณาอัปเดต Nexia Launcher เป็นเวอร์ชันล่าสุด (ปิดแล้วเปิดใหม่ หรือกดอัปเดต)', 426],
+  LOGIN_EXPIRED: ['การเข้าสู่ระบบหมดอายุ — ออกจากระบบแล้วล็อกอิน Microsoft ใหม่', 401],
+  TOO_MANY: ['ลองผิดหลายครั้งเกินไป รอสักครู่แล้วลองใหม่', 429],
+  MOJANG_DOWN: ['ตรวจสอบบัญชีกับ Mojang ไม่ได้ชั่วคราว ลองใหม่อีกครั้ง', 503],
+};
+
+// ---------- ตัวช่วยความปลอดภัย ----------
+const clientIp = (req) => req.headers.get('CF-Connecting-IP') || req.headers.get('X-Real-IP') || 'unknown';
+async function sha256hex(s) {
+  const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
+  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+async function sha256b64(s) {
+  const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
+  return btoa(String.fromCharCode(...new Uint8Array(d)));
+}
+async function hmacHex(key, msg) {
+  const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(key), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const sig = await crypto.subtle.sign('HMAC', k, new TextEncoder().encode(msg));
+  return [...new Uint8Array(sig)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+// จำกัดจำนวนครั้ง (กันเดารหัส/สแปม) — เก็บใน D1 ตาราง rl
+let rlReady = false;
+async function ensureRl(env) {
+  if (rlReady) return;
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS rl (k TEXT PRIMARY KEY, n INTEGER NOT NULL, reset INTEGER NOT NULL)').run();
+  rlReady = true;
+}
+async function isLimited(env, key, limit) {
+  await ensureRl(env);
+  const row = await env.DB.prepare('SELECT n, reset FROM rl WHERE k = ?').bind(key).first();
+  return !!row && row.reset > Date.now() && row.n >= limit;
+}
+async function hitLimit(env, key, limit, windowSec) {
+  await ensureRl(env);
+  const now = Date.now();
+  const row = await env.DB.prepare('SELECT n, reset FROM rl WHERE k = ?').bind(key).first();
+  if (!row || row.reset <= now) {
+    await env.DB.prepare('INSERT OR REPLACE INTO rl (k, n, reset) VALUES (?, 1, ?)').bind(key, now + windowSec * 1000).run();
+    if (Math.random() < 0.02) await env.DB.prepare('DELETE FROM rl WHERE reset < ?').bind(now).run();
+    return true;
+  }
+  if (row.n >= limit) return false;
+  await env.DB.prepare('UPDATE rl SET n = n + 1 WHERE k = ?').bind(key).run();
+  return true;
+}
+// ตรวจหัวไฟล์จริง (กันไฟล์อันตรายปลอมนามสกุลเป็นรูป)
+function sniffOk(type, b) {
+  const s = (o, arr) => arr.every((v, i) => b[o + i] === v);
+  const asc = (o, str) => [...str].every((c, i) => b[o + i] === c.charCodeAt(0));
+  switch (type) {
+    case 'image/png': return s(0, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    case 'image/jpeg': return s(0, [0xff, 0xd8, 0xff]);
+    case 'image/gif': return asc(0, 'GIF87a') || asc(0, 'GIF89a');
+    case 'image/webp': return asc(0, 'RIFF') && asc(8, 'WEBP');
+    case 'video/mp4': case 'video/quicktime': return asc(4, 'ftyp') || asc(4, 'moov') || asc(4, 'mdat') || asc(4, 'wide') || asc(4, 'free');
+    case 'video/webm': return s(0, [0x1a, 0x45, 0xdf, 0xa3]);
+  }
+  return false;
+}
+// อ่าน body (จำกัดขนาด) แล้วเช็กหัวไฟล์ก่อนเก็บ
+async function readChecked(req, type, maxBytes) {
+  const len = Number(req.headers.get('Content-Length') || 0);
+  if (len > maxBytes) return { error: 'ไฟล์ใหญ่เกิน ' + Math.round(maxBytes / 1048576) + 'MB' };
+  const buf = new Uint8Array(await req.arrayBuffer());
+  if (buf.length > maxBytes) return { error: 'ไฟล์ใหญ่เกิน ' + Math.round(maxBytes / 1048576) + 'MB' };
+  if (buf.length < 12 || !sniffOk(type, buf)) return { error: 'ไฟล์นี้ไม่ใช่รูป/คลิปจริง หรือไฟล์เสีย' };
+  return { buf };
 }
 
 // หา UUID จริงจาก Mojang (ชื่อที่แอดมินพิมพ์ → ชื่อ+UUID ที่ถูกต้อง)
@@ -72,6 +176,33 @@ const mimeOf = (p) => MIME[(p.split('.').pop() || '').toLowerCase()] || 'applica
 
 export default {
   async fetch(req, env) {
+    let res;
+    try { res = await route(req, env); }
+    catch (e) { console.error('unhandled', e && e.stack || e); res = err('เกิดข้อผิดพลาดในเซิร์ฟเวอร์', 500); }
+    return harden(res, req);
+  },
+};
+
+// ใส่ header ความปลอดภัยให้ทุก response
+function harden(res, req) {
+  const h = new Headers(res.headers);
+  h.set('X-Content-Type-Options', 'nosniff');
+  h.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+  h.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  h.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()');
+  h.set('Cross-Origin-Resource-Policy', 'cross-origin');
+  const type = h.get('Content-Type') || '';
+  if (type.startsWith('text/html')) {
+    h.set('X-Frame-Options', 'DENY');
+    h.set('Cross-Origin-Opener-Policy', 'same-origin');
+  } else if (!h.has('Content-Security-Policy')) {
+    // ไฟล์/JSON ทุกชนิด: ห้ามรันสคริปต์แม้ไฟล์จะถูกแอบใส่โค้ดมา
+    h.set('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'; sandbox");
+  }
+  return new Response(res.body, { status: res.status, statusText: res.statusText, headers: h });
+}
+
+async function route(req, env) {
     if (req.method === 'OPTIONS') return new Response(null, { headers: CORS });
     const url = new URL(req.url);
     const parts = url.pathname.replace(/\/+$/, '').split('/').filter(Boolean); // ['api', ...]
@@ -108,20 +239,21 @@ export default {
         if (parts[1] === 'site') return await siteApi(req, env, url, parts.slice(2));
         return await playerApi(req, env, url, parts.slice(1));
       } catch (e) {
-        return err('server error: ' + (e && e.message ? e.message : e), 500);
+        console.error('api error', e && e.stack || e);
+        return err('เกิดข้อผิดพลาดในเซิร์ฟเวอร์', 500);
       }
     }
 
     // หน้าเว็บ เสิร์ฟจาก R2 (download page ที่ /, admin ที่ /admin)
-    if (req.method === 'GET') return serveWeb(req, env, parts);
-    return json({ name: 'Nexia Launcher API', ok: true });
-  },
-};
+    if (req.method === 'GET' || req.method === 'HEAD') return serveWeb(req, env, parts);
+    return err('method not allowed', 405);
+}
 
 // ---------------- ผู้เล่น ----------------
 async function playerApi(req, env, url, p) {
   if (req.method !== 'GET') return err('method not allowed', 405);
   const player = await getPlayer(req, env);
+  if (player && player.err) { const [m, st] = PLAYER_ERR[player.err] || PLAYER_ERR.LOGIN_EXPIRED; return err(m, st); }
   if (!player) return err('NOT_WHITELISTED', 401);
 
   // GET /api/me
@@ -196,9 +328,9 @@ async function playerApi(req, env, url, p) {
 
 // ---------------- แอดมิน ----------------
 async function admin(req, env, url, p) {
-  const auth = req.headers.get('Authorization') || '';
-  const token = auth.startsWith('Bearer ') ? auth.slice(7) : '';
-  if (!env.ADMIN_TOKEN || !safeEqual(token, env.ADMIN_TOKEN)) return err('รหัสแอดมินไม่ถูกต้อง', 401);
+  const ok = await adminOk(req, env, { masterOnly: true });
+  if (ok === 'locked') return err('ลองผิดหลายครั้งเกินไป ถูกล็อก 15 นาที', 429);
+  if (!ok) return err('รหัสแอดมินไม่ถูกต้อง', 401);
   const m = req.method;
   const now = Date.now();
 
@@ -395,7 +527,7 @@ async function serveR2File(req, env, key, { count = false, cacheSeconds = 0 } = 
     const part = await env.FILES.get(key, { range: { offset, length: end - offset + 1 } });
     return new Response(part.body, { status: 206, headers: { ...base, 'Content-Length': String(end - offset + 1), 'Content-Range': `bytes ${offset}-${end}/${head.size}` } });
   }
-  if (count) await bumpDownloads(env).catch(() => {});
+  if (count && await hitLimit(env, 'dl:' + clientIp(req), 1, 3600).catch(() => false)) await bumpDownloads(env).catch(() => {});
   const obj = await env.FILES.get(key);
   return new Response(obj.body, { headers: { ...base, 'Content-Length': String(head.size) } });
 }
@@ -408,11 +540,45 @@ async function serveWeb(req, env, parts) {
     if (url.pathname.endsWith('/') && rel === 'launcher') rel = 'launcher/index.html';
     else return Response.redirect(url.origin + '/launcher/' + url.search, 301);
   }
+  let status = 200;
   if (rel === '') rel = 'index.html';
   else if (rel === 'admin') rel = 'admin/index.html';
-  else if (!/\.[a-z0-9]{2,5}$/i.test(rel)) rel += '/index.html';
+  else if (SPA_ROUTES.includes(parts[0]) && (parts.length === 1 || (parts[0] === 'join' && parts.length === 2))) rel = 'index.html'; // ลิงก์สวย ๆ ไม่มี #
+  else if (!/\.[a-z0-9]{2,5}$/i.test(rel)) {
+    const idx = WEB_PREFIX + rel + '/index.html';
+    if (!(await env.FILES.head(idx))) { rel = 'index.html'; status = 404; } else rel += '/index.html';
+  }
+  const key = WEB_PREFIX + rel;
+  if (/\.html$/.test(rel)) return serveHtml(env, key, status);
   const isAsset = /\.(woff2?|png|jpe?g|webp|gif|svg|ico|js|css)$/i.test(rel);
-  return serveR2File(req, env, WEB_PREFIX + rel, { cacheSeconds: isAsset ? 86400 : 60 });
+  return serveR2File(req, env, key, { cacheSeconds: isAsset ? 86400 : 60 });
+}
+const SPA_ROUTES = ['news', 'projects', 'story', 'team', 'members', 'partners', 'giveaway', 'manage', 'join'];
+// หน้า HTML: Content-Security-Policy แบบเข้ม — อนุญาตเฉพาะสคริปต์ของเราเอง (เช็กด้วย hash) ห้ามสคริปต์แปลกปลอม
+const htmlCache = new Map();
+async function serveHtml(env, key, status = 200) {
+  const obj = await env.FILES.get(key);
+  if (!obj) return new Response('ไม่พบไฟล์', { status: 404, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+  const html = await obj.text();
+  let csp = htmlCache.get(obj.etag);
+  if (!csp) {
+    const hashes = [];
+    for (const m of html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)) hashes.push(`'sha256-${await sha256b64(m[1])}'`);
+    csp = [
+      "default-src 'self'",
+      `script-src 'self' ${hashes.join(' ')}`,
+      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+      "img-src 'self' data: blob: https:",
+      "media-src 'self' blob: https:",
+      "font-src 'self' https://fonts.gstatic.com",
+      "connect-src 'self' data: https://nexia-launcher-api.zxzzdea.workers.dev https://nexia-t7ld.onrender.com",
+      'frame-src https://www.youtube-nocookie.com',
+      "object-src 'none'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'", 'upgrade-insecure-requests',
+    ].join('; ');
+    if (htmlCache.size > 50) htmlCache.clear();
+    htmlCache.set(obj.etag, csp);
+  }
+  return new Response(html, { status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', 'Content-Security-Policy': csp } });
 }
 
 // เวอร์ชันล่าสุดสำหรับหน้าโหลด — อ่านจาก latest.yml ที่ build workflow อัปขึ้น
@@ -466,11 +632,27 @@ async function ensureSite(env) {
   ).run();
   siteReady = true;
 }
-function isAdmin(req, env) {
+// แอดมิน: ใช้ได้ทั้งรหัสหลัก (ADMIN_TOKEN) และ session ชั่วคราวของหน้าเว็บ (หมดอายุใน 12 ชม.)
+// ผิดเกิน 10 ครั้งใน 15 นาที → ล็อก IP นั้น
+const SESSION_HOURS = 12;
+async function adminOk(req, env, { masterOnly = false } = {}) {
+  if (!env.ADMIN_TOKEN) return false;
   const a = req.headers.get('Authorization') || '';
-  const t = a.startsWith('Bearer ') ? a.slice(7) : '';
-  return !!env.ADMIN_TOKEN && safeEqual(t, env.ADMIN_TOKEN);
+  if (!a.startsWith('Bearer ')) return false;
+  const ip = clientIp(req);
+  if (await isLimited(env, 'af:' + ip, 10)) return 'locked';
+  const t = a.slice(7).trim();
+  let good = safeEqual(t, env.ADMIN_TOKEN);
+  if (!good && !masterOnly) {
+    const m = /^s1\.(\d{13})\.([0-9a-f]{64})$/.exec(t);
+    if (m && Number(m[1]) > Date.now() && Number(m[1]) < Date.now() + SESSION_HOURS * 3600e3 + 60e3) {
+      good = safeEqual(m[2], await hmacHex(env.ADMIN_TOKEN, 'site-session:' + m[1]));
+    }
+  }
+  if (!good) { await hitLimit(env, 'af:' + ip, 10, 900); return false; }
+  return true;
 }
+async function isAdmin(req, env) { return (await adminOk(req, env)) === true; }
 async function siteApi(req, env, url, p) {
   await ensureSite(env);
   const m = req.method;
@@ -500,6 +682,7 @@ async function siteApi(req, env, url, p) {
       return json({ member: r ? JSON.parse(r.data) : null, note: inv.note || '' });
     }
     if (m === 'PUT') {
+      if (!(await hitLimit(env, 'mp:' + inv.token, 60, 3600))) return err('บันทึกบ่อยเกินไป รอสักครู่', 429);
       const body = await req.text();
       if (body.length > 20000) return err('ข้อมูลยาวเกินไป');
       let d; try { d = JSON.parse(body); } catch { return err('ข้อมูลไม่ถูกต้อง'); }
@@ -527,14 +710,16 @@ async function siteApi(req, env, url, p) {
     const type = (req.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase();
     const ext = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif' }[type];
     if (!ext) return err('รองรับเฉพาะรูป png / jpg / webp / gif');
-    if (Number(req.headers.get('Content-Length') || 0) > 8 * 1048576) return err('รูปใหญ่เกิน 8MB');
+    if (!(await hitLimit(env, 'mu:' + inv.token, 30, 86400))) return err('อัปโหลดรูปเยอะเกินไปวันนี้ ลองใหม่พรุ่งนี้', 429);
+    const chk = await readChecked(req, type, 8 * 1048576);
+    if (chk.error) return err(chk.error);
     const name = now.toString(36) + crypto.randomUUID().replace(/-/g, '').slice(0, 10) + '.' + ext;
-    await env.FILES.put(SITE_PREFIX + name, req.body, { httpMetadata: { contentType: type } });
+    await env.FILES.put(SITE_PREFIX + name, chk.buf, { httpMetadata: { contentType: type } });
     return json({ url: '/files/' + name });
   }
   // แอดมิน: สร้าง / ดู / ยกเลิก ลิงก์สมัคร
   if (p[0] === 'invites' && m === 'GET') {
-    if (!isAdmin(req, env)) return err('รหัสแอดมินไม่ถูกต้อง', 401);
+    if (!(await isAdmin(req, env))) return err('รหัสแอดมินไม่ถูกต้อง', 401);
     await ensureInv(env);
     const { results } = await env.DB.prepare(
       "SELECT i.token, i.member_id, i.note, i.created_at, i.used_at, i.revoked, s.data FROM site_invites i LEFT JOIN site_items s ON s.col = 'members' AND s.id = i.member_id ORDER BY i.created_at DESC LIMIT 300"
@@ -545,7 +730,7 @@ async function siteApi(req, env, url, p) {
     }));
   }
   if (p[0] === 'invite' && m === 'POST') {
-    if (!isAdmin(req, env)) return err('รหัสแอดมินไม่ถูกต้อง', 401);
+    if (!(await isAdmin(req, env))) return err('รหัสแอดมินไม่ถูกต้อง', 401);
     await ensureInv(env);
     let d = {}; try { d = JSON.parse((await req.text()) || '{}'); } catch {}
     const token = randStr(32), memberId = 'm' + randStr(12);
@@ -554,13 +739,35 @@ async function siteApi(req, env, url, p) {
     return json({ ok: true, token, member_id: memberId });
   }
   if (p[0] === 'invite' && m === 'DELETE' && p[1]) {
-    if (!isAdmin(req, env)) return err('รหัสแอดมินไม่ถูกต้อง', 401);
+    if (!(await isAdmin(req, env))) return err('รหัสแอดมินไม่ถูกต้อง', 401);
     await ensureInv(env);
     await env.DB.prepare('UPDATE site_invites SET revoked = 1 WHERE token = ?').bind(p[1]).run();
     return json({ ok: true });
   }
-  if (p[0] === 'me' && m === 'GET') return isAdmin(req, env) ? json({ ok: true, email: 'แอดมิน Nexia' }) : err('รหัสแอดมินไม่ถูกต้อง', 401);
-  if (m !== 'GET' && !isAdmin(req, env)) return err('รหัสแอดมินไม่ถูกต้อง', 401);
+  if (p[0] === 'me' && m === 'GET') {
+    const ok = await adminOk(req, env);
+    if (ok === 'locked') return err('ลองผิดหลายครั้งเกินไป ถูกล็อก 15 นาที', 429);
+    return ok ? json({ ok: true, email: 'แอดมิน Nexia' }) : err('รหัสแอดมินไม่ถูกต้อง', 401);
+  }
+  // เข้าสู่ระบบหน้าเว็บ: แลกรหัสหลักเป็น session 12 ชม. (เบราว์เซอร์ไม่ต้องเก็บรหัสหลัก)
+  if (p[0] === 'login' && m === 'POST') {
+    const ip = clientIp(req);
+    if (await isLimited(env, 'af:' + ip, 10)) return err('ลองผิดหลายครั้งเกินไป ถูกล็อก 15 นาที', 429);
+    let d = {}; try { d = JSON.parse((await req.text()).slice(0, 2000) || '{}'); } catch {}
+    const t = String(d.token || '').trim();
+    if (!env.ADMIN_TOKEN || !safeEqual(t, env.ADMIN_TOKEN)) {
+      await hitLimit(env, 'af:' + ip, 10, 900);
+      await new Promise((r) => setTimeout(r, 400));
+      return err('รหัสแอดมินไม่ถูกต้อง', 401);
+    }
+    const exp = Date.now() + SESSION_HOURS * 3600e3;
+    return json({ ok: true, session: `s1.${exp}.${await hmacHex(env.ADMIN_TOKEN, 'site-session:' + exp)}`, exp });
+  }
+  if (m !== 'GET') {
+    const ok = await adminOk(req, env);
+    if (ok === 'locked') return err('ลองผิดหลายครั้งเกินไป ถูกล็อก 15 นาที', 429);
+    if (!ok) return err('รหัสแอดมินไม่ถูกต้อง', 401);
+  }
 
   if (p[0] === 'settings') {
     if (m === 'GET') {
@@ -586,10 +793,10 @@ async function siteApi(req, env, url, p) {
     const type = (req.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase();
     const ext = UPLOAD_TYPES[type];
     if (!ext) return err('รองรับเฉพาะรูป (png/jpg/webp/gif) และคลิป (mp4/webm/mov)');
-    const len = Number(req.headers.get('Content-Length') || 0);
-    if (len > 95 * 1048576) return err('ไฟล์ใหญ่เกิน 95MB');
+    const chk = await readChecked(req, type, (type.startsWith('video/') ? 95 : 15) * 1048576);
+    if (chk.error) return err(chk.error);
     const name = now.toString(36) + crypto.randomUUID().replace(/-/g, '').slice(0, 10) + '.' + ext;
-    await env.FILES.put(SITE_PREFIX + name, req.body, { httpMetadata: { contentType: type } });
+    await env.FILES.put(SITE_PREFIX + name, chk.buf, { httpMetadata: { contentType: type } });
     return json({ url: '/files/' + name });
   }
 
@@ -648,7 +855,11 @@ function randStr(n) {
 }
 async function inviteFromReq(req, env) {
   const t = (req.headers.get('X-Member-Token') || '').trim();
-  if (!/^[a-z0-9]{20,64}$/.test(t)) return null;
+  const ip = clientIp(req);
+  if (await isLimited(env, 'mf:' + ip, 20)) return null;
+  if (!/^[a-z0-9]{20,64}$/.test(t)) { await hitLimit(env, 'mf:' + ip, 20, 900); return null; }
   await ensureInv(env);
-  return await env.DB.prepare('SELECT * FROM site_invites WHERE token = ? AND revoked = 0').bind(t).first();
+  const row = await env.DB.prepare('SELECT * FROM site_invites WHERE token = ? AND revoked = 0').bind(t).first();
+  if (!row) await hitLimit(env, 'mf:' + ip, 20, 900);
+  return row;
 }

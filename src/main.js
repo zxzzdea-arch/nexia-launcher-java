@@ -321,6 +321,8 @@ ipcMain.handle('instances:play', async (_e, id) => {
         if (disabled.size) L(`ปิดใช้งานไว้ ${disabled.size} มอด`);
         progress({ stage: 'mods', text: `กำลังเตรียมมอด 0/${plan.rels.length}...`, percent: 0 });
         const bad = await vault.materialize(id, gameDir, plan.rels, (i, t) => progress({ stage: 'mods', text: `กำลังเตรียมมอด ${i}/${t}...`, percent: i / t }));
+        const nx = bad.length ? 0 : await extras.materialize(gameDir, L);
+        if (nx) L(`มอดเสริม (คลังเสริม) ${nx} ตัว`);
         if (bad.length) {
           await vault.wipe(gameDir);
           for (const rel of bad) await mc.removeLocal(id, rel); // ลบเฉพาะไฟล์ที่เสีย ไฟล์อื่นเก็บไว้
@@ -402,6 +404,26 @@ function setDisabled(id, rel, off) {
   d[id] = [...set];
   writeSettings({ ...readSettings(), disabledMods: d });
 }
+// ---------- คลังของเสริม (Modrinth) ----------
+const extras = require('./extras');
+const instInfo = (o) => ({ mc_version: String(o?.mc_version || '').slice(0, 20), loader: String(o?.loader || '').slice(0, 20) });
+const notBusy = (id, what) => { if (games.has(id) || busy.has(id)) throw new Error('ปิดเกมก่อนแล้วค่อย' + what); };
+ipcMain.handle('extras:search', (_e, o) => extras.search({ kind: o.kind, query: String(o.query || '').slice(0, 200), inst: instInfo(o.inst), offset: o.offset }));
+ipcMain.handle('extras:versions', (_e, o) => extras.versions({ id: String(o.id), kind: o.kind, inst: instInfo(o.inst) }));
+ipcMain.handle('extras:state', (_e, id, adminPaths) => extras.state(mc.instanceDir(id), Array.isArray(adminPaths) ? adminPaths.map(String) : []));
+ipcMain.handle('extras:install', async (_e, id, versionId, inst) => {
+  notBusy(id, 'ลงของเสริม');
+  const st = await mc.localState(id);
+  const haveIds = Object.values(st.files || {}).flatMap((c) => c.ids || []);
+  const r = await extras.install({ gameDir: mc.instanceDir(id), versionId: String(versionId), inst: instInfo(inst), haveIds, log: (l, lv) => log(l, lv || 'info', id) });
+  return r.added;
+});
+ipcMain.handle('extras:toggle', async (_e, id, project, on) => { notBusy(id, 'เปิด/ปิด'); await extras.setEnabled(mc.instanceDir(id), String(project), on); });
+ipcMain.handle('extras:remove', async (_e, id, project) => { notBusy(id, 'ลบ'); await extras.remove(mc.instanceDir(id), String(project)); log('ลบของเสริมออกแล้ว', 'warn', id); });
+ipcMain.handle('extras:openFolder', async (_e, id, kind) => {
+  const d = path.join(mc.instanceDir(id), kind === 'shader' ? 'shaderpacks' : 'resourcepacks');
+  fs.mkdirSync(d, { recursive: true }); require('electron').shell.openPath(d);
+});
 ipcMain.handle('mods:toggle', async (_e, id, rel, enabled) => {
   if (games.has(id) || busy.has(id)) throw new Error('ปิดเกมก่อนแล้วค่อยเปิด/ปิดมอด');
   setDisabled(id, rel, !enabled);

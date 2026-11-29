@@ -173,7 +173,10 @@ input:focus{border-color:#5a5a62}
 .cover .pill.w{background:var(--white)}
 .empty{grid-column:1/-1;border:1px dashed var(--line2);border-radius:var(--r);padding:40px;text-align:center;color:var(--mute)}
 .instIcon{border-radius:12px;background:linear-gradient(145deg,#2a2a2f,#121214);display:grid;place-items:center;overflow:hidden;color:#fff;font-weight:700;font-size:20px;flex:none;letter-spacing:-.04em}
-.instIcon img{width:100%;height:100%;object-fit:cover}
+.instIcon img{width:100%;height:100%;object-fit:cover;display:block}
+/* โลโก้ที่ไม่ใช่สี่เหลี่ยมจัตุรัส → แสดงเต็มรูป อยู่กลางกรอบ ไม่ครอป */
+.instIcon.fit{background:#000}
+.instIcon.fit img{object-fit:contain;object-position:center;padding:12%}
 .instIcon.xl{width:112px;height:112px;border-radius:24px;font-size:46px;border:4px solid var(--bg);box-shadow:0 14px 40px -10px rgba(0,0,0,.8)}
 
 /* ---------- instance banner ---------- */

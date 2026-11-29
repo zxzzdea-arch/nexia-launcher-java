@@ -65,6 +65,7 @@ function iconEl(inst, cls = 'instIcon') {
   const d = document.createElement('div'); d.className = cls;
   if (inst.icon_url) {
     const img = new Image(); img.src = inst.icon_url; img.onerror = () => { img.remove(); d.textContent = (inst.name || '?')[0].toUpperCase(); };
+    img.onload = () => { const r = img.naturalWidth / img.naturalHeight; d.classList.toggle('fit', r > 1.12 || r < 0.89); };
     d.append(img);
   } else d.textContent = (inst.name || '?')[0].toUpperCase();
   return d;

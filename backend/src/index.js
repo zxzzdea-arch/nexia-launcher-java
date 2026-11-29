@@ -411,6 +411,7 @@ async function latestInfo(env) {
   const date = (text.match(/^releaseDate:\s*['\"]?([^'\"\r\n]+)/m) || [])[1]?.trim();
   const files = [...text.matchAll(/-\s*url:\s*(\S+)[\s\S]*?size:\s*(\d+)/g)].map((mm) => ({ url: mm[1], size: Number(mm[2]) }));
   const exe = files.find((f) => /\.exe$/i.test(f.url)) || files[0] || {};
+  if (exe.url) { const h = await env.FILES.head(REL_PREFIX + exe.url); if (h) exe.size = h.size; } // ขนาดจริงของตัวติดตั้ง
   const downloads = await getDownloads(env).catch(() => null);
   return json({ version, date, exe: exe.url, size: exe.size, downloads });
 }

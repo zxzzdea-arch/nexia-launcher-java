@@ -455,7 +455,7 @@ async function setPlayers(env, id, players) {
 
 // ---------------- เว็บ Nexia Studio (แทน MongoDB/Render เดิม) ----------------
 // เก็บเป็น JSON ใน D1 ตาราง site_items · รูป/คลิปเก็บใน R2 (_site/) · แอดมินใช้ ADMIN_TOKEN เดียวกับ launcher
-const SITE_COLS = ['announcements', 'countdowns', 'projects', 'team', 'partners', 'giveaways'];
+const SITE_COLS = ['announcements', 'countdowns', 'projects', 'team', 'members', 'partners', 'giveaways'];
 const SITE_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const UPLOAD_TYPES = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif', 'video/mp4': 'mp4', 'video/webm': 'webm', 'video/quicktime': 'mov' };
 let siteReady = false;

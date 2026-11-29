@@ -40,4 +40,5 @@ contextBridge.exposeInMainWorld('nexia', {
   onGameRunning: on('game:running'),
   onRefreshKey: on('refresh-key'),
   openUrl: (u) => ipcRenderer.invoke('open:url', u),
+  skin: () => ipcRenderer.invoke('skin:get'),
 });

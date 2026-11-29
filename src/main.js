@@ -217,6 +217,32 @@ async function currentAccount() { return auth.readAccount(); }
 ipcMain.handle('open:url', (_e, u) => {
   if (typeof u === 'string' && /^https:\/\/(www\.)?(minecraft\.net|nexiateam\.site)\//.test(u)) require('electron').shell.openExternal(u);
 });
+// สกินจริงจาก Mojang (ดึงจากเครื่องผู้เล่น ไม่ผ่านเว็บอื่น) → ส่งเป็น data URL ให้หน้าจอ
+ipcMain.handle('skin:get', async () => {
+  const acc = auth.readAccount();
+  const uuid = String(acc?.uuid || '').replace(/-/g, '').toLowerCase();
+  if (!/^[0-9a-f]{32}$/.test(uuid)) return null;
+  const get = (u) => fetch(u, { signal: AbortSignal.timeout(12000) });
+  const r = await get('https://sessionserver.mojang.com/session/minecraft/profile/' + uuid + '?unsigned=true');
+  if (!r.ok) throw new Error('ดึงโปรไฟล์จาก Mojang ไม่ได้ (' + r.status + ')');
+  const j = await r.json();
+  const tp = (j.properties || []).find((x) => x.name === 'textures');
+  if (!tp) return { skin: null };
+  const tx = JSON.parse(Buffer.from(tp.value, 'base64').toString('utf8')).textures || {};
+  const png = async (u) => {
+    if (!u || !/^https?:\/\/textures\.minecraft\.net\/texture\/[0-9a-f]+$/i.test(u)) return null;
+    const res = await get(u.replace(/^http:/, 'https:'));
+    if (!res.ok) return null;
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.length > 2e6 || buf.readUInt32BE(0) !== 0x89504e47) return null;
+    return 'data:image/png;base64,' + buf.toString('base64');
+  };
+  return {
+    skin: await png(tx.SKIN?.url),
+    slim: tx.SKIN?.metadata?.model === 'slim',
+    cape: await png(tx.CAPE?.url).catch(() => null),
+  };
+});
 ipcMain.handle('account:get', async () => ({ current: auth.readAccount() }));
 ipcMain.handle('account:login', async () => {
   const a = await auth.login(win);

@@ -479,13 +479,17 @@ async function siteApi(req, env, url, p) {
   // ข้อมูลทั้งเว็บในครั้งเดียว (หน้าเว็บโหลดตอนเปิด)
   if (p[0] === 'all' && m === 'GET') {
     const { results } = await env.DB.prepare('SELECT col, data FROM site_items ORDER BY created_at DESC').all();
-    const out = { settings: {} };
+    const out = { settings: {}, v: await getSiteVer(env) };
     for (const c of SITE_COLS) out[c] = [];
     for (const r of results) {
       let d; try { d = JSON.parse(r.data); } catch { continue; }
       if (r.col === '_settings') out.settings = d; else if (out[r.col]) out[r.col].push(d);
     }
     return new Response(JSON.stringify(out), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...CORS } });
+  }
+  // เลขเวอร์ชันข้อมูลเว็บ — หน้าเว็บถามทุก ๆ 15 วิ ถ้าเลขเปลี่ยนจะโหลดข้อมูลใหม่เอง (อ่าน D1 แค่ 1 แถว)
+  if (p[0] === 'ver' && m === 'GET') {
+    return new Response(JSON.stringify({ v: await getSiteVer(env) }), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...CORS } });
   }
   if (p[0] === 'me' && m === 'GET') return isAdmin(req, env) ? json({ ok: true, email: 'แอดมิน Nexia' }) : err('รหัสแอดมินไม่ถูกต้อง', 401);
   if (m !== 'GET' && !isAdmin(req, env)) return err('รหัสแอดมินไม่ถูกต้อง', 401);
@@ -504,6 +508,7 @@ async function siteApi(req, env, url, p) {
         `INSERT INTO site_items (col, id, data, created_at, updated_at) VALUES ('_settings', 'main', ?, ?, ?)
          ON CONFLICT(col, id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at`
       ).bind(JSON.stringify(d), now, now).run();
+      await bumpSiteVer(env);
       return json({ ok: true });
     }
   }
@@ -538,12 +543,24 @@ async function siteApi(req, env, url, p) {
         `INSERT INTO site_items (col, id, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?)
          ON CONFLICT(col, id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at`
       ).bind(col, id, JSON.stringify(d), now, now).run();
+      await bumpSiteVer(env);
       return json({ ok: true, id });
     }
     if (m === 'DELETE') {
       await env.DB.prepare('DELETE FROM site_items WHERE col = ? AND id = ?').bind(col, id).run();
+      await bumpSiteVer(env);
       return json({ ok: true });
     }
   }
   return err('not found', 404);
+}
+
+async function bumpSiteVer(env) {
+  await ensureStats(env);
+  await env.DB.prepare("INSERT INTO stats (key, n) VALUES ('site_ver', 1) ON CONFLICT(key) DO UPDATE SET n = n + 1").run();
+}
+async function getSiteVer(env) {
+  await ensureStats(env);
+  const row = await env.DB.prepare("SELECT n FROM stats WHERE key = 'site_ver'").first();
+  return row ? row.n : 0;
 }

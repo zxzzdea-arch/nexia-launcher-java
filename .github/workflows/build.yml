@@ -1,6 +1,6 @@
 name: Build Nexia Launcher
 # กด Run workflow (หรือ push tag v*) → build ตัวติดตั้ง แล้วอัปขึ้น Cloudflare (R2) ของ Nexia เอง
-# launcher ที่ลงไว้แล้วจะเช็ก /dl/latest.yml แล้วอัปเดตเอง · หน้าเว็บก็อัปขึ้นที่เดียวกัน
+# launcher ที่ลงไว้แล้วจะเช็ก /dl/latest.yml แล้วอัปเดตเอง · หน้าเว็บอัปด้วย web.yml
 on:
   workflow_dispatch:
   push:
@@ -22,7 +22,7 @@ jobs:
       - name: Build (ไม่ publish ขึ้น GitHub)
         run: npx electron-builder --win --publish never
 
-      - name: อัปตัวติดตั้ง + หน้าเว็บ ขึ้น Cloudflare
+      - name: อัปตัวติดตั้ง ขึ้น Cloudflare
         shell: pwsh
         env:
           API: https://nexia-launcher-api.zxzzdea.workers.dev
@@ -41,14 +41,4 @@ jobs:
             $t = if ($_.Name.EndsWith('.yml')) { 'text/yaml' } else { 'application/octet-stream' }
             Put $_.FullName "_rel/$($_.Name)" $t
           }
-          # 2) หน้าโหลด + asset -> _web/   (เสิร์ฟที่ / ของ Worker)
-          $mime = @{ '.html'='text/html; charset=utf-8'; '.css'='text/css; charset=utf-8'; '.js'='text/javascript; charset=utf-8'; '.woff2'='font/woff2'; '.png'='image/png'; '.webp'='image/webp'; '.jpg'='image/jpeg'; '.jpeg'='image/jpeg'; '.gif'='image/gif'; '.svg'='image/svg+xml'; '.ico'='image/x-icon'; '.txt'='text/plain; charset=utf-8' }
-          $webRoot = (Resolve-Path docs/download).Path
-          Get-ChildItem docs/download -Recurse -File | ForEach-Object {
-            $rel = $_.FullName.Substring($webRoot.Length + 1).Replace('\','/')
-            $t = $mime[$_.Extension.ToLower()]; if (-not $t) { $t = 'application/octet-stream' }
-            Put $_.FullName "_web/$rel" $t
-          }
-          # 3) หน้าแอดมิน -> _web/admin/index.html  (เสิร์ฟที่ /admin)
-          Put (Resolve-Path docs/index.html).Path "_web/admin/index.html" "text/html; charset=utf-8"
-          Write-Host "เสร็จ — หน้าโหลด: $env:API/  ·  แอดมิน: $env:API/admin  ·  ตัวติดตั้ง: $env:API/dl/"
+          Write-Host "เสร็จ — ตัวติดตั้ง: $env:API/dl/  (หน้าเว็บอัปแยกด้วย workflow Deploy Web)"

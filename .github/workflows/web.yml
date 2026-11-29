@@ -1,0 +1,44 @@
+name: Deploy Web
+# อัปหน้าเว็บทั้งหมดขึ้น Cloudflare (R2) — รันเองทุกครั้งที่แก้ไฟล์ในโฟลเดอร์ docs/ หรือกด Run workflow
+#   docs/site/**      -> /            (เว็บ Nexia Studio)
+#   docs/download/**  -> /launcher/   (หน้าโหลด Nexia Launcher)
+#   docs/index.html   -> /admin       (แอดมิน launcher)
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['docs/**']
+
+permissions:
+  contents: read
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: อัปหน้าเว็บขึ้น Cloudflare
+        env:
+          API: https://nexia-launcher-api.zxzzdea.workers.dev
+          TOKEN: ${{ secrets.ADMIN_TOKEN }}
+        run: |
+          set -euo pipefail
+          [ -n "$TOKEN" ] || { echo "ยังไม่ได้ตั้ง secret ADMIN_TOKEN"; exit 1; }
+          mime() {
+            case "${1##*.}" in
+              html) echo 'text/html; charset=utf-8';; css) echo 'text/css; charset=utf-8';; js) echo 'text/javascript; charset=utf-8';;
+              woff2) echo 'font/woff2';; png) echo 'image/png';; webp) echo 'image/webp';; jpg|jpeg) echo 'image/jpeg';;
+              gif) echo 'image/gif';; svg) echo 'image/svg+xml';; ico) echo 'image/x-icon';; txt) echo 'text/plain; charset=utf-8';;
+              *) echo 'application/octet-stream';;
+            esac
+          }
+          put() {
+            echo "↑ $2"
+            curl -sS -f -X PUT "$API/api/admin/put?path=$2" -H "Authorization: Bearer $TOKEN" -H "Content-Type: $(mime "$1")" --data-binary "@$1"
+            echo
+          }
+          up() { (cd "$1" && find . -type f | sed 's#^\./##') | while read -r f; do put "$1/$f" "$2$f"; done; }
+          up docs/download _web/launcher/
+          up docs/site _web/
+          put docs/index.html _web/admin/index.html
+          echo "เสร็จ — เว็บ: $API/  ·  Launcher: $API/launcher/  ·  แอดมิน launcher: $API/admin"

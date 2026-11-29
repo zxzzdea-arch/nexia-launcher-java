@@ -462,3 +462,25 @@ body.ready #app:not(.hide){animation:appIn .8s var(--ease) both}
 .btn.hold.done{border-color:rgba(134,227,176,.5);color:var(--ok);background:rgba(134,227,176,.08)}
 #t-isettings{display:grid;gap:14px}
 #t-isettings.hide{display:none}
+
+/* ---------- refresh: สถานะไม่สำเร็จ ---------- */
+.btn.refresh.fail{color:var(--bad);border-color:rgba(255,107,107,.45);background:rgba(255,107,107,.07)}
+
+/* ---------- skin viewer ---------- */
+.skinModal{position:fixed;inset:0;z-index:200;display:grid;place-items:center;background:rgba(0,0,0,.6);backdrop-filter:blur(6px);opacity:0;transition:opacity .25s}
+.skinModal.on{opacity:1}
+.skinModal.hide{display:none}
+.skinBox{position:relative;width:min(380px,calc(100vw - 40px));background:var(--card);border:1px solid var(--line2);border-radius:22px;padding:22px 22px 18px;text-align:center;transform:translateY(12px) scale(.97);transition:transform .35s cubic-bezier(.34,1.56,.64,1);box-shadow:0 40px 100px -20px #000}
+.skinModal.on .skinBox{transform:none}
+.skinX{position:absolute;top:12px;right:12px}
+.skinHead{display:flex;flex-direction:column;gap:2px;margin-bottom:6px}
+.skinHead b{font-size:18px}
+.skinStage{height:380px;display:grid;place-items:center;border-radius:16px;background:radial-gradient(circle at 50% 35%,rgba(255,255,255,.08),transparent 65%)}
+.skinStage canvas{cursor:grab;max-width:100%}
+.skinStage canvas:active{cursor:grabbing}
+.skinStage img{max-height:340px;image-rendering:pixelated}
+.skinMsg{min-height:18px;margin:6px 0 12px}
+.skinActs{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+.skinActs .btn.ghost.on{border-color:var(--white);color:var(--white)}
+.head{cursor:pointer;transition:transform .2s}
+.head:hover{transform:scale(1.06)}

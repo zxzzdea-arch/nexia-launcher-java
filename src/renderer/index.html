@@ -243,6 +243,20 @@
 </div>
 
 <div class="toast hide" id="toast"></div>
+<div class="skinModal hide" id="skinModal" role="dialog" aria-modal="true" aria-label="สกินของฉัน">
+  <div class="skinBox">
+    <button class="btn icon sm skinX" id="skinX" title="ปิด">✕</button>
+    <div class="skinHead"><b id="skinName"></b><span class="muted small mono" id="skinUuid"></span></div>
+    <div class="skinStage"><canvas id="skinCanvas" width="300" height="380"></canvas><img id="skinFallback" class="hide" alt=""></div>
+    <div class="muted small skinMsg" id="skinMsg"></div>
+    <div class="skinActs">
+      <button class="btn ghost sm on" id="skinRotate">หมุนอัตโนมัติ</button>
+      <button class="btn ghost sm on" id="skinWalk">ท่าเดิน</button>
+      <button class="btn sm" id="skinChange">เปลี่ยนสกิน ↗</button>
+    </div>
+  </div>
+</div>
+<script src="vendor/skinview3d.bundle.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

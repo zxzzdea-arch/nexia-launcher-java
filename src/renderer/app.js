@@ -97,26 +97,80 @@ async function doRefresh() {
   const b = $('refreshBtn');
   if (refreshing) return;
   const left = refreshUntil - Date.now();
-  if (left > 0) { b.classList.remove('shake'); void b.offsetWidth; b.classList.add('shake'); return; }
-  refreshing = true; b.disabled = true;
-  b.classList.remove('done', 'cool'); b.classList.add('spin'); b.querySelector('.rTxt').textContent = 'กำลังรีเฟรช';
-  const t0 = Date.now();
-  try { await load(true); } finally {
-    await new Promise((r) => setTimeout(r, Math.max(0, 650 - (Date.now() - t0)))); // ให้หมุนครบรอบสวย ๆ
-    refreshing = false;
-    b.classList.remove('spin'); b.classList.add('done'); b.querySelector('.rTxt').textContent = 'อัปเดตแล้ว';
-    stagger($('homeGrid'), $('libGrid'));
-    refreshUntil = Date.now() + COOLDOWN;
-    setTimeout(() => { b.classList.remove('done'); b.classList.add('cool'); b.style.setProperty('--cd', (COOLDOWN - 900) + 'ms'); tickCd(); }, 900);
+  if (left > 0) {
+    b.classList.remove('shake'); void b.offsetWidth; b.classList.add('shake');
+    toast(`รอ ${Math.ceil(left / 1000)} วินาทีแล้วค่อยรีเฟรชอีกครั้ง`);
+    return;
   }
+  refreshing = true; clearTimeout(cdTimer);
+  b.classList.remove('done', 'cool', 'fail'); b.classList.add('spin'); b.querySelector('.rTxt').textContent = 'กำลังรีเฟรช';
+  const t0 = Date.now();
+  let ok = false;
+  try { ok = (await load(true)) !== false && !S.data.offline; } catch (e) { toast('รีเฟรชไม่สำเร็จ: ' + clean(e), true); }
+  await new Promise((r) => setTimeout(r, Math.max(0, 650 - (Date.now() - t0)))); // ให้หมุนครบรอบสวย ๆ
+  refreshing = false;
+  b.classList.remove('spin');
+  if (!ok) {   // ไม่สำเร็จ → บอกตรง ๆ และให้กดใหม่ได้เร็ว
+    b.classList.add('fail'); b.querySelector('.rTxt').textContent = 'ลองใหม่';
+    refreshUntil = Date.now() + 2000;
+    cdTimer = setTimeout(() => { b.classList.remove('fail'); b.querySelector('.rTxt').textContent = 'รีเฟรช'; }, 2000);
+    return;
+  }
+  b.classList.add('done'); b.querySelector('.rTxt').textContent = 'อัปเดตแล้ว';
+  stagger($('homeGrid'), $('libGrid'));
+  refreshUntil = Date.now() + COOLDOWN;
+  cdTimer = setTimeout(() => { b.classList.remove('done'); b.classList.add('cool'); b.style.setProperty('--cd', (COOLDOWN - 900) + 'ms'); tickCd(); }, 900);
 }
+let cdTimer = 0;
 function tickCd() {
   const b = $('refreshBtn'), left = Math.ceil((refreshUntil - Date.now()) / 1000);
-  if (left <= 0) { b.classList.remove('cool'); b.disabled = false; b.querySelector('.rTxt').textContent = 'รีเฟรช'; b.title = 'รีเฟรชรายการ (F5)'; return; }
+  if (left <= 0) { b.classList.remove('cool'); b.querySelector('.rTxt').textContent = 'รีเฟรช'; b.title = 'รีเฟรชรายการ (F5)'; return; }
   b.querySelector('.rTxt').textContent = `รีเฟรช ${left}s`; b.title = `รีเฟรชได้อีกครั้งใน ${left} วินาที`;
-  setTimeout(tickCd, 250);
+  cdTimer = setTimeout(tickCd, 250);
 }
 $('refreshBtn').onclick = doRefresh;
+
+// ---------- ดูสกินผู้เล่น (คลิกรูปหัว) — 3D หมุนได้ด้วย skinview3d ----------
+let skinViewer = null;
+async function openSkin() {
+  const acc = S.acc; if (!acc) return;
+  const m = $('skinModal'); m.classList.remove('hide'); requestAnimationFrame(() => m.classList.add('on'));
+  $('skinName').textContent = acc.name; $('skinUuid').textContent = acc.uuid || '';
+  const id = encodeURIComponent(acc.uuid || acc.name), fb = $('skinFallback'), cv = $('skinCanvas');
+  $('skinMsg').textContent = 'กำลังโหลดสกิน…';
+  const fallback = () => { cv.classList.add('hide'); fb.classList.remove('hide'); fb.src = `https://mc-heads.net/body/${id}/320`; $('skinMsg').textContent = ''; };
+  if (!window.skinview3d) return fallback();
+  try {
+    if (!skinViewer) {
+      skinViewer = new skinview3d.SkinViewer({ canvas: cv, width: 300, height: 380 });
+      skinViewer.zoom = 0.82; skinViewer.fov = 40;
+      skinViewer.autoRotate = true; skinViewer.autoRotateSpeed = 0.6;
+      skinViewer.animation = new skinview3d.WalkingAnimation(); skinViewer.animation.speed = 0.55;
+      skinViewer.controls.enableZoom = true;
+      cv.addEventListener('pointerdown', () => { skinViewer.autoRotate = false; $('skinRotate').classList.remove('on'); });
+    }
+    skinViewer.renderPaused = false;
+    cv.classList.remove('hide'); fb.classList.add('hide');
+    let ok = false;
+    for (const u of [`https://crafatar.com/skins/${id}`, `https://mc-heads.net/skin/${id}`]) {
+      try { await skinViewer.loadSkin(u, { model: 'auto-detect' }); ok = true; break; } catch {}
+    }
+    if (!ok) return fallback();
+    skinViewer.loadCape(`https://crafatar.com/capes/${id}`).catch(() => skinViewer.resetCape?.());
+    $('skinMsg').textContent = 'ลากเพื่อหมุนดูรอบตัว · เลื่อนลูกกลิ้งเพื่อซูม';
+  } catch { fallback(); }
+}
+function closeSkin() {
+  const m = $('skinModal'); m.classList.remove('on');
+  setTimeout(() => { m.classList.add('hide'); if (skinViewer) skinViewer.renderPaused = true; }, 250);
+}
+[$('railHead'), $('sHead')].forEach((el) => { if (!el) return; el.style.cursor = 'pointer'; el.title = 'ดูสกินของฉัน'; el.onclick = openSkin; });
+$('skinX').onclick = closeSkin;
+$('skinModal').onclick = (e) => { if (e.target.id === 'skinModal') closeSkin(); };
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('skinModal').classList.contains('hide')) closeSkin(); });
+$('skinRotate').onclick = () => { if (!skinViewer) return; skinViewer.autoRotate = !skinViewer.autoRotate; $('skinRotate').classList.toggle('on', skinViewer.autoRotate); };
+$('skinWalk').onclick = () => { if (!skinViewer) return; skinViewer.animation = skinViewer.animation ? null : Object.assign(new skinview3d.WalkingAnimation(), { speed: 0.55 }); $('skinWalk').classList.toggle('on', !!skinViewer.animation); };
+$('skinChange').onclick = () => nexia.openUrl?.('https://www.minecraft.net/msaprofile/mygames/editskin');
 nexia.onRefreshKey?.(() => { if (!$('app').classList.contains('hide')) doRefresh(); });
 // เส้นบอกตำแหน่งที่เลื่อนตาม
 function moveRailInk() {
@@ -167,7 +221,8 @@ async function load(manual) {
   renderHome(); renderLibrary(); renderRail();
   if (S.current) { const i = find(S.current); if (i) renderInstanceHead(i); else go('home'); }
   else if (!$('crumb').textContent) go('home');
-  if (manual) toast('อัปเดตรายการแล้ว');
+  if (manual && !offline) toast('อัปเดตรายการแล้ว');
+  return !offline;
 }
 const find = (id) => S.data.instances.find((i) => i.id === id);
 

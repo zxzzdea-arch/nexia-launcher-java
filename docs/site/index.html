@@ -101,6 +101,10 @@ header.top .wrap{display:flex;align-items:center;height:68px;gap:18px}
 /* ---------- reveal ---------- */
 .rv{opacity:0;transform:translateY(24px);transition:opacity .9s var(--ease),transform .9s var(--ease)}
 .rv.in{opacity:1;transform:none}
+body.live .rv{transition:none!important}
+.livedot{position:fixed;right:18px;bottom:18px;z-index:60;display:flex;align-items:center;gap:8px;font-size:12px;color:var(--mute);background:#0f0f13cc;border:1px solid var(--line2);border-radius:99px;padding:6px 12px 6px 10px;backdrop-filter:blur(10px);opacity:0;transform:translateY(10px);transition:opacity .4s,transform .4s var(--spring);pointer-events:none}
+.livedot.show{opacity:1;transform:none}
+.livedot i{width:7px;height:7px;border-radius:50%;background:var(--ok);box-shadow:0 0 10px var(--ok)}
 
 /* ---------- pages ---------- */
 main{min-height:80vh}
@@ -398,7 +402,7 @@ footer a:hover{color:var(--text)}
     <a class="brand" href="#home"><img src="/img/studio-logo.webp" alt="">NEXIA STUDIO</a>
     <nav class="nav" id="nav"></nav>
     <div class="acct" id="acct"></div>
-    <a class="npill" href="#launcher"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v12m0 0-5-5m5 5 5-5M5 20h14"/></svg>Launcher</a>
+    <a class="npill" href="#giveaway"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v12m0 0-5-5m5 5 5-5M5 20h14"/></svg>Launcher</a>
     <button class="menu-btn" id="menu-btn" aria-label="เมนู" aria-expanded="false" aria-controls="drawer"><span></span><span></span></button>
   </div>
 </header>
@@ -503,8 +507,25 @@ footer a:hover{color:var(--text)}
   <!-- GIVEAWAY -->
   <section class="page" id="p-giveaway">
     <div class="wrap">
-      <div class="page-head"><div class="eyebrow rv">Giveaway</div><h1 class="h-page rv">Giveaway</h1><p class="lead rv">ของแจกและกิจกรรมสำหรับคอมมูนิตี้</p></div>
-      <div id="gift-list" class="gifts"></div>
+      <div class="page-head"><div class="eyebrow rv">Giveaway</div><h1 class="h-page rv">Giveaway</h1><p class="lead rv">ของแจก กิจกรรม และตัวเปิดเกมสำหรับคอมมูนิตี้</p></div>
+      <div class="lx glow rv" id="gw-launcher">
+        <div>
+          <div class="eyebrow">ดาวน์โหลด · ฟรี</div>
+          <h2 class="h-sec">Nexia Launcher</h2>
+          <p class="lead">ตัวเปิด Minecraft Java ของ Nexia Studio — ล็อกอิน Microsoft เลือก instance แล้วเข้าเกมได้เลย มอดอัปเดตให้เองทุกครั้ง</p>
+          <ul><li>โหลด Java, Forge / Fabric และมอดให้ครบในคลิกเดียว</li><li>แอดมินเปลี่ยนมอดเมื่อไหร่ ผู้เล่นได้ทันที</li><li>ตัวติดตั้งเล็ก อัปเดตตัวเองอัตโนมัติ</li></ul>
+          <div class="dl-acts">
+            <button class="dl" data-dl type="button"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v12m0 0-5-5m5 5 5-5M5 20h14"/></svg></span><span class="t">ดาวน์โหลดสำหรับ Windows<small data-lmeta>Windows 10 / 11 · 64-bit</small></span></button>
+            <a class="linkish" href="#launcher">วิธีติดตั้ง / รายละเอียด →</a>
+          </div>
+          <p class="tiny muted" style="margin-top:16px">ดาวน์โหลดแล้ว <b data-ldl style="color:#fff">—</b> ครั้ง</p>
+        </div>
+        <div class="stage"><div class="win" data-glowimg><img src="/launcher/img/home.webp" alt="หน้าจอ Nexia Launcher" width="1280" height="780" loading="lazy"></div></div>
+      </div>
+      <div class="sec" style="margin-top:80px">
+        <div class="sec-head"><div><div class="eyebrow rv">Events</div><h2 class="h-sec rv">ของแจกและกิจกรรม</h2></div></div>
+        <div id="gift-list" class="gifts"></div>
+      </div>
     </div>
   </section>
 
@@ -587,6 +608,7 @@ footer a:hover{color:var(--text)}
 </dialog>
 
 <div id="toast" role="status" aria-live="polite"></div>
+<div class="livedot" id="livedot"><i></i>อัปเดตล่าสุดแล้ว</div>
 
 <script>
 /* =====================================================================
@@ -667,7 +689,7 @@ let CACHE = null, LOADING = null;
 async function loadAll(force){
   if(CACHE && !force) return CACHE;
   if(!LOADING) LOADING = fetch(API + '/api/site/all', {cache:'no-store'}).then(r => r.ok ? r.json() : Promise.reject())
-    .catch(() => ({settings:{}, offline:true})).then(d => { CACHE = d; LOADING = null; return d; });
+    .catch(() => ({settings:{}, offline:true})).then(d => { CACHE = d; LOADING = null; if(typeof d.v === 'number' && siteVer === null) siteVer = d.v; return d; });
   return LOADING;
 }
 const isFresh = c => !c.offline && !Object.keys(c.settings || {}).length && COLS.every(k => !(c[k] || []).length);
@@ -820,6 +842,7 @@ const VIEWS = {
       </article>`).join('') : `<p class="empty">ยังไม่มีพันธมิตร</p>`;
   },
   async giveaway(){
+    loadLauncher();
     const g = await DB.list('giveaways');
     $('#gift-list').innerHTML = g.length ? g.map(x => `
       <article class="gift glow lift rv">
@@ -968,7 +991,7 @@ async function loadLauncher(){
   $('#lv-text').textContent = d.date ? 'เวอร์ชันล่าสุด ออกเมื่อ ' + fmtDate(d.date) : 'เวอร์ชันล่าสุด';
   $('#ls-ver').textContent = 'v' + d.version;
   $('#ls-size').textContent = d.size ? fmtMB(d.size) : '—';
-  if(typeof d.downloads === 'number') countUp($('#ls-dl'), d.downloads);
+  if(typeof d.downloads === 'number'){ countUp($('#ls-dl'), d.downloads); $$('[data-ldl]').forEach(e => e.textContent = d.downloads.toLocaleString('th-TH')); }
 }
 function countUp(el, to){
   if(reduce || el.dataset.done == to){ el.textContent = to.toLocaleString('th-TH'); return; }
@@ -1402,6 +1425,34 @@ addEventListener('scroll', () => $('#top').classList.toggle('solid', scrollY > 3
     requestAnimationFrame(frame);
   })();
 })();
+
+/* ---------- Live: ข้อมูลเปลี่ยนเมื่อไหร่ หน้าเว็บของทุกคนอัปเดตเอง (ถามเซิร์ฟเวอร์ทุก 15 วิ) ---------- */
+let siteVer = null, liveBusy = false;
+async function pollLive(){
+  if(document.hidden || liveBusy) return;
+  liveBusy = true;
+  try{
+    const r = await fetch(API + '/api/site/ver', {cache:'no-store'});
+    const {v} = await r.json();
+    if(siteVer === null) siteVer = v;
+    else if(v !== siteVer){ siteVer = v; await refreshLive(); }
+    if(['giveaway','launcher','home'].includes(route()) || !location.hash){ launcherInfo = null; loadLauncher(); }
+  }catch(e){}
+  liveBusy = false;
+}
+async function refreshLive(){
+  const r = $('#p-' + route()) ? route() : 'home';
+  CACHE = null; await loadAll();
+  if(r === 'admin' || dlg.open) return;          // ไม่กวนตอนแอดมินกำลังแก้
+  SET = await DB.getSettings(); renderNav();
+  document.body.classList.add('live');
+  await (VIEWS[r] || (()=>{}))();
+  $$('.page.on .rv').forEach(e => e.classList.add('in'));
+  requestAnimationFrame(() => document.body.classList.remove('live'));
+  const ld = $('#livedot'); ld.classList.add('show'); clearTimeout(ld._t); ld._t = setTimeout(() => ld.classList.remove('show'), 2500);
+}
+setInterval(pollLive, 15000);
+document.addEventListener('visibilitychange', () => { if(!document.hidden) pollLive(); });
 
 /* ---------- boot ---------- */
 $$('[data-abs]').forEach(a => a.href = abs(a.getAttribute('href')));

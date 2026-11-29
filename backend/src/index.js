@@ -5,7 +5,7 @@
 const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET,POST,PUT,DELETE,OPTIONS',
-  'Access-Control-Allow-Headers': 'Authorization,Content-Type,X-Nexia-Name,X-Nexia-Uuid',
+  'Access-Control-Allow-Headers': 'Authorization,Content-Type,X-Nexia-Name,X-Nexia-Uuid,X-Member-Token',
   'Access-Control-Max-Age': '86400',
 };
 
@@ -491,6 +491,74 @@ async function siteApi(req, env, url, p) {
   if (p[0] === 'ver' && m === 'GET') {
     return new Response(JSON.stringify({ v: await getSiteVer(env) }), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...CORS } });
   }
+  // ---- สมาชิกกรอกการ์ดเอง ผ่านลิงก์ที่แอดมินสร้าง (1 ลิงก์ = 1 การ์ด แก้ได้แค่ของตัวเอง) ----
+  if (p[0] === 'me-member') {
+    const inv = await inviteFromReq(req, env);
+    if (!inv) return err('ลิงก์นี้ใช้ไม่ได้แล้ว หรือไม่ถูกต้อง', 401);
+    if (m === 'GET') {
+      const r = await env.DB.prepare("SELECT data FROM site_items WHERE col = 'members' AND id = ?").bind(inv.member_id).first();
+      return json({ member: r ? JSON.parse(r.data) : null, note: inv.note || '' });
+    }
+    if (m === 'PUT') {
+      const body = await req.text();
+      if (body.length > 20000) return err('ข้อมูลยาวเกินไป');
+      let d; try { d = JSON.parse(body); } catch { return err('ข้อมูลไม่ถูกต้อง'); }
+      const str = (v, max) => String(v ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, max);
+      const out = {
+        id: inv.member_id, name: str(d.name, 60), role: str(d.role, 80), project: str(d.project, 60),
+        bio: String(d.bio ?? '').trim().slice(0, 400), linkLabel: str(d.linkLabel, 30), linkUrl: str(d.linkUrl, 300),
+        photo: str(d.photo, 200), self: true,
+      };
+      if (!out.name) return err('กรอกชื่อก่อน');
+      if (out.linkUrl && !/^https:\/\/[^\s]+$/i.test(out.linkUrl)) return err('ลิงก์ต้องขึ้นต้นด้วย https://');
+      if (out.photo && !/^\/files\/[a-z0-9]{6,40}\.(png|jpe?g|webp|gif)$/.test(out.photo)) return err('รูปไม่ถูกต้อง');
+      await env.DB.prepare(
+        `INSERT INTO site_items (col, id, data, created_at, updated_at) VALUES ('members', ?, ?, ?, ?)
+         ON CONFLICT(col, id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at`
+      ).bind(inv.member_id, JSON.stringify(out), now, now).run();
+      await env.DB.prepare('UPDATE site_invites SET used_at = ? WHERE token = ?').bind(now, inv.token).run();
+      await bumpSiteVer(env);
+      return json({ ok: true, member: out });
+    }
+  }
+  if (p[0] === 'member-upload' && m === 'POST') {
+    const inv = await inviteFromReq(req, env);
+    if (!inv) return err('ลิงก์นี้ใช้ไม่ได้แล้ว หรือไม่ถูกต้อง', 401);
+    const type = (req.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase();
+    const ext = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif' }[type];
+    if (!ext) return err('รองรับเฉพาะรูป png / jpg / webp / gif');
+    if (Number(req.headers.get('Content-Length') || 0) > 8 * 1048576) return err('รูปใหญ่เกิน 8MB');
+    const name = now.toString(36) + crypto.randomUUID().replace(/-/g, '').slice(0, 10) + '.' + ext;
+    await env.FILES.put(SITE_PREFIX + name, req.body, { httpMetadata: { contentType: type } });
+    return json({ url: '/files/' + name });
+  }
+  // แอดมิน: สร้าง / ดู / ยกเลิก ลิงก์สมัคร
+  if (p[0] === 'invites' && m === 'GET') {
+    if (!isAdmin(req, env)) return err('รหัสแอดมินไม่ถูกต้อง', 401);
+    await ensureInv(env);
+    const { results } = await env.DB.prepare(
+      "SELECT i.token, i.member_id, i.note, i.created_at, i.used_at, i.revoked, s.data FROM site_invites i LEFT JOIN site_items s ON s.col = 'members' AND s.id = i.member_id ORDER BY i.created_at DESC LIMIT 300"
+    ).all();
+    return json(results.map((r) => {
+      let name = ''; try { name = r.data ? JSON.parse(r.data).name || '' : ''; } catch {}
+      return { token: r.token, member_id: r.member_id, note: r.note || '', created_at: r.created_at, used_at: r.used_at, revoked: !!r.revoked, name };
+    }));
+  }
+  if (p[0] === 'invite' && m === 'POST') {
+    if (!isAdmin(req, env)) return err('รหัสแอดมินไม่ถูกต้อง', 401);
+    await ensureInv(env);
+    let d = {}; try { d = JSON.parse((await req.text()) || '{}'); } catch {}
+    const token = randStr(32), memberId = 'm' + randStr(12);
+    await env.DB.prepare('INSERT INTO site_invites (token, member_id, note, created_at) VALUES (?, ?, ?, ?)')
+      .bind(token, memberId, String(d.note || '').trim().slice(0, 80), now).run();
+    return json({ ok: true, token, member_id: memberId });
+  }
+  if (p[0] === 'invite' && m === 'DELETE' && p[1]) {
+    if (!isAdmin(req, env)) return err('รหัสแอดมินไม่ถูกต้อง', 401);
+    await ensureInv(env);
+    await env.DB.prepare('UPDATE site_invites SET revoked = 1 WHERE token = ?').bind(p[1]).run();
+    return json({ ok: true });
+  }
   if (p[0] === 'me' && m === 'GET') return isAdmin(req, env) ? json({ ok: true, email: 'แอดมิน Nexia' }) : err('รหัสแอดมินไม่ถูกต้อง', 401);
   if (m !== 'GET' && !isAdmin(req, env)) return err('รหัสแอดมินไม่ถูกต้อง', 401);
 
@@ -563,4 +631,24 @@ async function getSiteVer(env) {
   await ensureStats(env);
   const row = await env.DB.prepare("SELECT n FROM stats WHERE key = 'site_ver'").first();
   return row ? row.n : 0;
+}
+
+let invReady = false;
+async function ensureInv(env) {
+  if (invReady) return;
+  await env.DB.prepare(
+    'CREATE TABLE IF NOT EXISTS site_invites (token TEXT PRIMARY KEY, member_id TEXT NOT NULL, note TEXT, created_at INTEGER NOT NULL, used_at INTEGER, revoked INTEGER NOT NULL DEFAULT 0)'
+  ).run();
+  invReady = true;
+}
+function randStr(n) {
+  const abc = 'abcdefghijkmnpqrstuvwxyz23456789', a = new Uint8Array(n);
+  crypto.getRandomValues(a);
+  return [...a].map((b) => abc[b % 32]).join('');
+}
+async function inviteFromReq(req, env) {
+  const t = (req.headers.get('X-Member-Token') || '').trim();
+  if (!/^[a-z0-9]{20,64}$/.test(t)) return null;
+  await ensureInv(env);
+  return await env.DB.prepare('SELECT * FROM site_invites WHERE token = ? AND revoked = 0').bind(t).first();
 }

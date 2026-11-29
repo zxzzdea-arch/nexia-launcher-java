@@ -8,6 +8,9 @@ const { spawn } = require('child_process');
 const AdmZip = require('adm-zip');
 const { download, cancelled } = require('./minecraft');
 let SIGNAL = null; // ยกเลิกการเตรียมเกม
+let PREFER_JAVA = ''; // Java ที่ผู้เล่นเลือกเอง (ว่าง = อัตโนมัติ)
+const javaMod = require('./java');
+const verified = new Set(); // Java ที่ทดสอบผ่านแล้วในรอบนี้
 const checkCancel = () => { if (SIGNAL?.aborted) throw cancelled(); };
 
 const APPDATA = process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming');
@@ -128,6 +131,43 @@ async function ensureJava(component, progress, log) {
   return { javaw, java };
 }
 
+// เลือก Java: ตัวที่ผู้เล่นเลือก → Java ของ Nexia (ทดสอบก่อน ถ้าพังโหลดใหม่) → Java อื่นในเครื่องที่เวอร์ชันตรง
+async function resolveJava(component, required, progress, log) {
+  required = required || 8;
+  const ok = async (exe) => {
+    if (verified.has(exe)) return { ok: true };
+    const p = await javaMod.probe(exe);
+    if (p.ok) verified.add(exe);
+    return p;
+  };
+  if (PREFER_JAVA) {
+    const exe = javaMod.toJavaw(PREFER_JAVA);
+    const p = await ok(exe);
+    if (p.ok && (p.major == null || p.major >= required)) {
+      if (p.major && p.major !== required) log(`⚠ ใช้ Java ${p.major} ที่เลือกไว้ (เกมนี้แนะนำ Java ${required})`, 'warn');
+      return { javaw: exe, java: path.join(path.dirname(exe), 'java.exe') };
+    }
+    log(p.ok ? `⚠ Java ${p.major} ที่เลือกไว้ใช้กับเกมนี้ไม่ได้ (ต้อง Java ${required} ขึ้นไป) — สลับเป็นอัตโนมัติ` : `⚠ Java ที่เลือกไว้เปิดไม่ได้ (${p.error}) — สลับเป็นอัตโนมัติ`, 'warn');
+  }
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      const j = await ensureJava(component, progress, log);
+      const p = await ok(j.java);
+      if (p.ok) return j;
+      log(`⚠ Java ที่โหลดไว้เปิดไม่ได้ (${p.error}) — ${attempt === 1 ? 'ลบแล้วโหลดใหม่' : 'ลองหา Java อื่นในเครื่อง'}`, 'warn');
+      await fsp.rm(path.join(RUNTIME, component || 'jre-legacy'), { recursive: true, force: true }).catch(() => {});
+    } catch (e) {
+      if (e.cancelled) throw e;
+      log('⚠ ' + e.message, 'warn');
+      break;
+    }
+  }
+  progress({ stage: 'java', text: `กำลังหา Java ${required} ในเครื่อง...` });
+  const b = await javaMod.bestFor(required);
+  if (b) { log(`ใช้ Java ${b.version} จากเครื่อง (${b.src})`, 'warn'); verified.add(b.path); return { javaw: b.path, java: path.join(path.dirname(b.path), 'java.exe') }; }
+  throw new Error(`หา Java ${required} ที่ใช้ได้ไม่เจอ — ลองกด “ติดตั้ง Java ใหม่” ในตั้งค่า หรือเลือก Java เอง`);
+}
+
 // ---------------- versions ----------------
 async function ensureVanilla(mc, log) {
   const file = path.join(ROOT, 'versions', mc, mc + '.json');
@@ -201,7 +241,7 @@ async function ensureLoader(inst, progress, log) {
   if (inst.loader === 'forge') {
     const id = `${mc}-forge-${lv}`;
     if (exists(path.join(ROOT, 'versions', id, id + '.json'))) return id;
-    const { java } = await ensureJava(vanilla.javaVersion?.component, progress, log);
+    const { java } = await resolveJava(vanilla.javaVersion?.component, vanilla.javaVersion?.majorVersion, progress, log);
     const full = `${mc}-${lv}`;
     const inst_jar = path.join(CACHE, `forge-${full}-installer.jar`);
     progress({ stage: 'loader', text: `กำลังโหลด Forge ${lv}...` });
@@ -324,12 +364,13 @@ function scanMods(gameDir, mc) {
 // ---------------- เปิดเกม ----------------
 async function launch({ inst, gameDir, auth, ramMb, javaPath, extraArgs, appVersion, progress, log, signal, prepareMods }) {
   SIGNAL = signal || null;
+  PREFER_JAVA = javaPath || '';
   await fsp.mkdir(gameDir, { recursive: true });
   const versionId = await ensureLoader(inst, progress, log);
   const v = await readVersion(versionId);
   log('เวอร์ชันที่ใช้: ' + versionId);
 
-  const java = javaPath || (await ensureJava(v.javaVersion?.component, progress, log)).javaw;
+  const java = (await resolveJava(v.javaVersion?.component, v.javaVersion?.majorVersion, progress, log)).javaw;
   log('Java: ' + java);
 
   // jar ของเวอร์ชัน (Forge ต้องเป็นชื่อ <id>.jar เพื่อให้ ignoreList ทำงาน)
@@ -422,4 +463,4 @@ function crashInfo(gameDir, since) {
   return out;
 }
 
-module.exports = { launch, crashInfo, scanMods, ROOT, NEXIA_DIR };
+module.exports = { launch, crashInfo, scanMods, ROOT, NEXIA_DIR, RUNTIME };

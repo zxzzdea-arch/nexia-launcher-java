@@ -7,6 +7,7 @@ const mc = require('./minecraft');
 const game = require('./game');
 const auth = require('./auth');
 const vault = require('./vault');
+const javaMod = require('./java');
 const { Presence } = require('./discord');
 const { DISCORD_CLIENT_ID, DISCORD_LOGO_URL } = require('./config');
 const LOGO = DISCORD_LOGO_URL || 'nexia';
@@ -20,8 +21,8 @@ const launcherLog = [];
 // ---------- settings ----------
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
 const readSettings = () => { try { return JSON.parse(fs.readFileSync(settingsFile(), 'utf8')); } catch { return {}; } };
-const writeSettings = (s) => fs.writeFileSync(settingsFile(), JSON.stringify(s, null, 2));
-const DEFAULTS = { defaultRam: 0, ramOverrides: {}, javaPath: '', minimizeOnPlay: true, javaArgs: '', discordRpc: true, disabledMods: {} };
+const writeSettings = (s) => { const f = settingsFile(); fs.writeFileSync(f + '.tmp', JSON.stringify(s, null, 2)); fs.renameSync(f + '.tmp', f); };
+const DEFAULTS = { defaultRam: 0, ramOverrides: {}, javaPath: '', minimizeOnPlay: true, javaArgs: '', discordRpc: true, disabledMods: {}, javaOverrides: {} };
 const getSettings = () => ({ ...DEFAULTS, ...readSettings() });
 
 // ---------- log ----------
@@ -172,8 +173,36 @@ ipcMain.handle('settings:set', (_e, patch) => {
   return true;
 });
 ipcMain.handle('settings:pickJava', async () => {
-  const r = await dialog.showOpenDialog(win, { title: 'เลือก java.exe', filters: [{ name: 'Java', extensions: ['exe'] }], properties: ['openFile'] });
-  return r.canceled ? '' : r.filePaths[0];
+  const r = await dialog.showOpenDialog(win, { title: 'เลือก java.exe หรือ javaw.exe', filters: [{ name: 'Java', extensions: ['exe'] }], properties: ['openFile'] });
+  if (r.canceled) return '';
+  const p = javaMod.toJavaw(r.filePaths[0]);
+  const t = await javaMod.probe(p);
+  if (!t.ok) throw new Error('ไฟล์นี้เปิด Java ไม่ได้: ' + t.error);
+  return p;
+});
+// ---------- Java ----------
+ipcMain.handle('java:detect', async () => javaMod.detect());
+ipcMain.handle('java:test', async (_e, p) => javaMod.probe(p));
+ipcMain.handle('java:reinstall', async () => {
+  if (games.size || busy.size) throw new Error('ปิดเกมก่อนแล้วค่อยติดตั้ง Java ใหม่');
+  await fs.promises.rm(javaMod.NEXIA_RUNTIME, { recursive: true, force: true });
+  log('ลบ Java ของ Nexia แล้ว — จะโหลดใหม่ตอนกดเล่นครั้งถัดไป', 'warn');
+});
+ipcMain.handle('java:setOverride', (_e, id, p) => {
+  const s = readSettings();
+  const o = { ...(s.javaOverrides || {}) };
+  if (p) o[id] = p; else delete o[id];
+  writeSettings({ ...s, javaOverrides: o });
+});
+// ---------- ล้าง instance (ลบทุกอย่าง โหลดใหม่หมด) ----------
+ipcMain.handle('instances:clear', async (_e, id) => {
+  if (games.has(id) || busy.has(id)) throw new Error('ปิดเกม/รอโหลดเสร็จก่อนแล้วค่อยล้าง');
+  await vault.removeAll(id);
+  await fs.promises.rm(mc.instanceDir(id), { recursive: true, force: true, maxRetries: 3 });
+  const s = readSettings();
+  const d = { ...(s.disabledMods || {}) }; delete d[id];
+  writeSettings({ ...s, disabledMods: d });
+  log('ล้าง instance แล้ว — กดเล่นเพื่อโหลดใหม่ทั้งหมด', 'warn', id);
 });
 ipcMain.handle('open:path', (_e, p) => {
   const target = p === 'data' ? path.join(process.env.APPDATA || os.homedir(), '.nexia') : mc.instanceDir(p);
@@ -254,7 +283,7 @@ ipcMain.handle('instances:play', async (_e, id) => {
     const { child } = await game.launch({
       inst: instance, gameDir, auth: sess.mc.mclc(), appVersion: app.getVersion(),
       ramMb: s.ramOverrides[id] || s.defaultRam || instance.ram_mb,
-      javaPath: s.javaPath, extraArgs: s.javaArgs, progress, log: L, signal: ctl.signal,
+      javaPath: (s.javaOverrides || {})[id] || s.javaPath, extraArgs: s.javaArgs, progress, log: L, signal: ctl.signal,
       prepareMods: async () => {
         const plan = await mc.modPlan(instance, files, disabled);
         plan.warn.forEach((w) => L('⚠ ' + w, 'warn'));

@@ -109,6 +109,7 @@ async function has(id, rel, plainSize) {
   try { return (await fsp.stat(vaultFile(id, rel))).size === encSize(plainSize); } catch { return false; }
 }
 async function remove(id, rel) { await fsp.rm(vaultFile(id, rel), { force: true }); }
+async function removeAll(id) { await fsp.rm(instDir(id), { recursive: true, force: true }); }
 
 // ลบไฟล์มอดที่ถอดรหัสไว้ (เฉพาะไฟล์ชั้นบนของ mods/ — เก็บโฟลเดอร์ cache ของมอดอื่นไว้ เช่น .connector)
 async function wipe(gameDir) {
@@ -164,4 +165,4 @@ function modInfo(file) {
   return out;
 }
 
-module.exports = { seal, open, has, sha1Of, remove, wipe, materialize, modInfo, tmpFile, vaultFile, encSize, ensureSys };
+module.exports = { seal, open, has, sha1Of, removeAll, remove, wipe, materialize, modInfo, tmpFile, vaultFile, encSize, ensureSys };

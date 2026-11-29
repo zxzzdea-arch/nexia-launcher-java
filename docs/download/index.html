@@ -1,0 +1,577 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Nexia Launcher — ดาวน์โหลด</title>
+<meta name="description" content="Nexia Launcher — ตัวเปิด Minecraft Java ของ Novalabs Studio · กดเล่นได้ทันที อัปเดตมอดอัตโนมัติ">
+<meta property="og:title" content="Nexia Launcher">
+<meta property="og:description" content="กดเล่นได้ทันที · อัปเดตมอดอัตโนมัติ · ล็อกอิน Microsoft">
+<meta property="og:image" content="img/home.webp">
+<meta name="theme-color" content="#07070a">
+<link rel="icon" href="img/logo.png">
+<style>
+@font-face{font-family:"Plex";font-weight:400;src:url(fonts/plex-thai-400.woff2) format("woff2");unicode-range:U+0E01-0E5B,U+200C-200D,U+25CC;font-display:swap}
+@font-face{font-family:"Plex";font-weight:500;src:url(fonts/plex-thai-500.woff2) format("woff2");unicode-range:U+0E01-0E5B,U+200C-200D,U+25CC;font-display:swap}
+@font-face{font-family:"Plex";font-weight:600;src:url(fonts/plex-thai-600.woff2) format("woff2");unicode-range:U+0E01-0E5B,U+200C-200D,U+25CC;font-display:swap}
+@font-face{font-family:"Plex";font-weight:700;src:url(fonts/plex-thai-700.woff2) format("woff2");unicode-range:U+0E01-0E5B,U+200C-200D,U+25CC;font-display:swap}
+@font-face{font-family:"Plex";font-weight:400;src:url(fonts/plex-latin-400.woff2) format("woff2");unicode-range:U+0000-00FF,U+2000-206F,U+2190-2199;font-display:swap}
+@font-face{font-family:"Plex";font-weight:500;src:url(fonts/plex-latin-500.woff2) format("woff2");unicode-range:U+0000-00FF,U+2000-206F,U+2190-2199;font-display:swap}
+@font-face{font-family:"Plex";font-weight:600;src:url(fonts/plex-latin-600.woff2) format("woff2");unicode-range:U+0000-00FF,U+2000-206F,U+2190-2199;font-display:swap}
+@font-face{font-family:"Plex";font-weight:700;src:url(fonts/plex-latin-700.woff2) format("woff2");unicode-range:U+0000-00FF,U+2000-206F,U+2190-2199;font-display:swap}
+@font-face{font-family:"Mono";font-weight:400;src:url(fonts/jbmono-400.woff2) format("woff2");font-display:swap}
+:root{--bg:#07070a;--card:#0f0f13;--line:#1d1d23;--line2:#2a2a31;--text:#f4f4f6;--mute:#8e8e98;--dim:#55555e;--ok:#86e3b0;--ease:cubic-bezier(.16,1,.3,1);--spring:cubic-bezier(.34,1.56,.64,1);--mx:50%;--my:30%}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth;background:var(--bg)}
+body{font-family:"Plex",system-ui,sans-serif;color:var(--text);background:var(--bg);overflow-x:hidden;-webkit-font-smoothing:antialiased;line-height:1.6}
+a{color:inherit;text-decoration:none}
+::selection{background:#fff;color:#000}
+.mono{font-family:"Mono",ui-monospace,monospace}
+.wrap{max-width:1180px;margin:0 auto;padding:0 28px}
+
+/* ---------- intro ---------- */
+#intro{position:fixed;inset:0;z-index:100;background:var(--bg);display:grid;place-items:center;transition:clip-path 1s var(--ease)}
+#intro.out{clip-path:inset(0 0 100% 0)}
+#intro .il{width:92px;height:92px;animation:introLogo 1.1s var(--spring) both}
+#intro .ib{position:absolute;bottom:calc(50% - 90px);width:180px;height:2px;background:#ffffff14;overflow:hidden;border-radius:2px}
+#intro .ib i{display:block;height:100%;width:0;background:#fff;animation:introBar 1s .15s var(--ease) forwards}
+@keyframes introLogo{from{opacity:0;transform:scale(.4) rotate(-25deg);filter:blur(10px)}to{opacity:1;transform:none;filter:none}}
+@keyframes introBar{to{width:100%}}
+
+/* ---------- background ---------- */
+#fx{position:fixed;inset:0;z-index:0;pointer-events:none}
+.grid-bg{position:fixed;inset:0;z-index:0;pointer-events:none;background-image:linear-gradient(#ffffff08 1px,transparent 1px),linear-gradient(90deg,#ffffff08 1px,transparent 1px);background-size:64px 64px;-webkit-mask-image:radial-gradient(ellipse 70% 60% at 50% 20%,#000,transparent 75%);mask-image:radial-gradient(ellipse 70% 60% at 50% 20%,#000,transparent 75%);animation:gridDrift 30s linear infinite}
+@keyframes gridDrift{to{background-position:64px 64px}}
+.spot{position:fixed;inset:0;z-index:0;pointer-events:none;background:radial-gradient(600px circle at var(--mx) var(--my),#ffffff0f,transparent 60%);transition:background .1s}
+main,nav,footer{position:relative;z-index:2}
+
+/* ---------- nav ---------- */
+nav{position:fixed;top:0;left:0;right:0;z-index:50;transition:background .4s,backdrop-filter .4s,border-color .4s;border-bottom:1px solid transparent}
+nav.solid{background:#07070acc;backdrop-filter:blur(16px) saturate(1.4);border-color:var(--line)}
+nav .wrap{display:flex;align-items:center;height:68px;gap:28px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:700;letter-spacing:.18em;font-size:14px}
+.brand img{width:30px;height:30px;transition:transform .6s var(--spring)}
+.brand:hover img{transform:rotate(-12deg) scale(1.1)}
+.nlinks{display:flex;gap:4px;margin-left:auto}
+.nlinks a{font-size:14px;color:var(--mute);padding:8px 14px;border-radius:99px;transition:color .2s,background .2s}
+.nlinks a:hover{color:var(--text);background:#ffffff0d}
+.npill{font-size:13px;font-weight:600;padding:9px 18px;border-radius:99px;background:#fff;color:#000;transition:transform .3s var(--spring),box-shadow .3s}
+.npill:hover{transform:translateY(-2px);box-shadow:0 10px 30px -8px #fff8}
+
+/* ---------- hero ---------- */
+.hero{min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:140px 0 60px}
+.badge{display:inline-flex;align-items:center;gap:10px;font-size:12.5px;color:var(--mute);border:1px solid var(--line2);border-radius:99px;padding:6px 14px 6px 8px;background:#ffffff06;backdrop-filter:blur(6px)}
+.badge b{color:#000;background:#fff;border-radius:99px;padding:1px 9px;font-size:11.5px;font-weight:600}
+.badge .dot{width:6px;height:6px;border-radius:50%;background:var(--ok);box-shadow:0 0 10px var(--ok);animation:pulse 2s infinite}
+@keyframes pulse{50%{opacity:.35}}
+h1{font-size:clamp(44px,8.4vw,108px);line-height:1.02;font-weight:700;letter-spacing:-.035em;margin:26px 0 22px}
+h1 .ln{display:block;overflow:hidden;padding:.2em 0 .1em;margin:-.2em 0 -.1em}
+h1 .ln span{display:inline-block;transform:translateY(110%);transition:transform 1.1s var(--ease)}
+.ready h1 .ln span{transform:none}
+.ready h1 .ln:nth-child(2) span{transition-delay:.12s}
+h1 .outline{color:transparent;-webkit-text-stroke:1.5px #fff9}
+h1 .shine{background:linear-gradient(100deg,#fff 0%,#fff 40%,#8e8e98 50%,#fff 60%,#fff 100%);background-size:250% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:textShine 5s ease-in-out infinite}
+@keyframes textShine{0%,100%{background-position:100% 0}50%{background-position:0 0}}
+.sub{font-size:clamp(16px,1.9vw,19px);color:var(--mute);max-width:620px;margin:0 auto}
+.sub .scr{color:var(--text);font-family:"Mono",monospace;font-size:.92em}
+.ctaRow{display:flex;gap:14px;justify-content:center;flex-wrap:wrap;margin-top:40px}
+.rv{opacity:0;transform:translateY(24px);transition:opacity 1s var(--ease),transform 1s var(--ease)}
+.rv.in{opacity:1;transform:none}
+
+/* download button */
+.dl{position:relative;display:inline-flex;align-items:center;gap:14px;padding:18px 30px 18px 22px;border-radius:16px;background:#fff;color:#000;font-weight:600;font-size:17px;overflow:hidden;isolation:isolate;transition:transform .35s var(--spring),box-shadow .35s;box-shadow:0 0 0 1px #fff,0 20px 60px -15px #ffffff70;will-change:transform}
+.dl:hover{box-shadow:0 0 0 1px #fff,0 26px 80px -10px #ffffffa0}
+.dl::before{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(115deg,transparent 35%,#00000018 50%,transparent 65%);transform:translateX(-120%);animation:sweep 3.2s ease-in-out infinite}
+@keyframes sweep{60%,100%{transform:translateX(120%)}}
+.dl .ico{width:42px;height:42px;border-radius:11px;background:#000;color:#fff;display:grid;place-items:center;flex:none;transition:transform .4s var(--spring)}
+.dl:hover .ico{transform:translateY(2px)}
+.dl .ico svg{width:20px;height:20px;transition:transform .4s var(--spring)}
+.dl:hover .ico svg{animation:bounceArrow .9s var(--ease) infinite}
+@keyframes bounceArrow{50%{transform:translateY(4px)}}
+.dl .t{display:flex;flex-direction:column;align-items:flex-start;line-height:1.25;text-align:left}
+.dl .t small{font-size:12px;font-weight:500;color:#0009;font-family:"Mono",monospace}
+.dl .rip{position:absolute;border-radius:50%;background:#0003;transform:scale(0);animation:rip .7s ease-out forwards;pointer-events:none}
+@keyframes rip{to{transform:scale(4);opacity:0}}
+.ghost{display:inline-flex;align-items:center;gap:10px;padding:18px 24px;border-radius:16px;border:1px solid var(--line2);color:var(--text);font-weight:500;transition:border-color .25s,background .25s,transform .3s var(--spring)}
+.ghost:hover{border-color:#555;background:#ffffff08;transform:translateY(-2px)}
+.ghost svg{width:18px;height:18px}
+.meta{margin-top:18px;font-size:12.5px;color:var(--dim);display:flex;gap:16px;justify-content:center;flex-wrap:wrap}
+.meta span{display:inline-flex;gap:6px;align-items:center}
+
+/* app window */
+.stage{perspective:1800px;margin-top:80px;width:100%}
+.win{position:relative;max-width:1060px;margin:0 auto;border-radius:16px;border:1px solid var(--line2);background:#0b0b0e;overflow:hidden;transform:rotateX(24deg) scale(.92) translateY(40px);transform-origin:50% 0;transition:transform .2s linear;box-shadow:0 60px 140px -40px #000,0 0 0 1px #ffffff08,0 -20px 120px -40px #ffffff22;will-change:transform}
+.win img{display:block;width:100%;height:auto}
+.win::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,transparent 55%,var(--bg));pointer-events:none}
+.win .glare{position:absolute;inset:0;background:radial-gradient(500px circle at var(--gx,50%) var(--gy,0%),#ffffff14,transparent 60%);pointer-events:none;mix-blend-mode:screen}
+
+/* marquee */
+.mq{border-top:1px solid var(--line);border-bottom:1px solid var(--line);overflow:hidden;padding:22px 0;margin:40px 0 0;-webkit-mask-image:linear-gradient(90deg,transparent,#000 12%,#000 88%,transparent);mask-image:linear-gradient(90deg,transparent,#000 12%,#000 88%,transparent)}
+.mq .tr{display:flex;gap:56px;width:max-content;animation:mq 38s linear infinite}
+.mq:hover .tr{animation-play-state:paused}
+.mq span{font-size:15px;color:var(--mute);letter-spacing:.2em;white-space:nowrap;display:inline-flex;align-items:center;gap:56px;font-weight:500}
+.mq span::after{content:"✦";color:var(--dim);letter-spacing:0}
+@keyframes mq{to{transform:translateX(-50%)}}
+
+/* sections */
+section{padding:130px 0}
+.eyebrow{font-family:"Mono",monospace;font-size:12px;color:var(--mute);letter-spacing:.25em;text-transform:uppercase;display:flex;align-items:center;gap:12px}
+.eyebrow::before{content:"";width:28px;height:1px;background:var(--dim)}
+h2{font-size:clamp(32px,5vw,58px);letter-spacing:-.03em;line-height:1.1;margin:16px 0 18px;font-weight:700}
+.lead{color:var(--mute);max-width:640px;font-size:17px}
+
+/* features */
+.feats{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:56px}
+.fc{position:relative;border-radius:20px;padding:30px;background:var(--card);border:1px solid var(--line);overflow:hidden;transition:transform .5s var(--ease),border-color .3s;transform-style:preserve-3d;min-height:230px}
+.fc::before{content:"";position:absolute;inset:-1px;border-radius:inherit;padding:1px;background:radial-gradient(380px circle at var(--x,50%) var(--y,50%),#ffffffaa,transparent 45%);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;opacity:0;transition:opacity .3s}
+.fc::after{content:"";position:absolute;inset:0;background:radial-gradient(420px circle at var(--x,50%) var(--y,50%),#ffffff0c,transparent 50%);opacity:0;transition:opacity .3s;pointer-events:none}
+.fc:hover::before,.fc:hover::after{opacity:1}
+.fc .fi{width:46px;height:46px;border-radius:13px;border:1px solid var(--line2);display:grid;place-items:center;margin-bottom:22px;background:#ffffff05;transition:transform .5s var(--spring),background .3s,color .3s}
+.fc:hover .fi{transform:translateZ(30px) rotate(-6deg) scale(1.08);background:#fff;color:#000}
+.fc .fi svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.fc h3{font-size:19px;margin-bottom:8px;font-weight:600}
+.fc p{color:var(--mute);font-size:14.5px}
+.fc.big{grid-column:span 2}
+.fc .tag{position:absolute;top:22px;right:22px;font-family:"Mono",monospace;font-size:11px;color:var(--dim)}
+.term{margin-top:20px;font-family:"Mono",monospace;font-size:12.5px;color:var(--mute);background:#07070a;border:1px solid var(--line);border-radius:12px;padding:14px 16px;min-height:118px}
+.term .ok{color:var(--ok)} .term .w{color:#fff}
+.term .cur{display:inline-block;width:7px;height:14px;background:#fff;vertical-align:-2px;animation:blink 1s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+
+/* stats */
+.stats{display:grid;grid-template-columns:repeat(4,1fr);border:1px solid var(--line);border-radius:22px;overflow:hidden;margin-top:56px}
+.st{padding:34px 28px;border-right:1px solid var(--line);position:relative}
+.st:last-child{border-right:0}
+.st b{display:block;font-size:clamp(30px,4vw,46px);font-weight:700;letter-spacing:-.03em;line-height:1.1;font-variant-numeric:tabular-nums}
+.st span{color:var(--mute);font-size:13.5px}
+
+/* steps */
+.split{display:grid;grid-template-columns:1fr 1.1fr;gap:70px;align-items:start}
+.steps{position:relative;margin-top:10px}
+.steps .rail{position:absolute;left:21px;top:8px;bottom:8px;width:2px;background:var(--line)}
+.steps .rail i{position:absolute;left:0;top:0;width:100%;height:var(--p,0%);background:linear-gradient(#fff,#fff8);box-shadow:0 0 12px #fff8;transition:height .1s linear}
+.step{display:flex;gap:22px;padding:0 0 38px;position:relative}
+.step .n{width:44px;height:44px;flex:none;border-radius:50%;border:1px solid var(--line2);background:var(--bg);display:grid;place-items:center;font-family:"Mono",monospace;font-size:14px;color:var(--mute);transition:all .5s var(--spring);position:relative;z-index:1}
+.step.lit .n{background:#fff;color:#000;border-color:#fff;transform:scale(1.08);box-shadow:0 0 0 6px #ffffff12}
+.step h4{font-size:18px;margin:8px 0 6px;font-weight:600}
+.step p{color:var(--mute);font-size:14.5px}
+.kbd{display:inline-block;font-family:"Mono",monospace;font-size:12px;border:1px solid var(--line2);border-bottom-width:2px;border-radius:7px;padding:1px 8px;color:var(--text);background:#ffffff08;white-space:nowrap}
+.shot2{position:sticky;top:110px;border-radius:18px;border:1px solid var(--line2);overflow:hidden;box-shadow:0 40px 100px -40px #000;transform:rotate(1.2deg);transition:transform .8s var(--ease)}
+.shot2:hover{transform:rotate(0) scale(1.01)}
+.shot2 img{display:block;width:100%;height:auto}
+.req{margin-top:18px;display:flex;gap:10px;flex-wrap:wrap}
+.req span{font-size:12.5px;color:var(--mute);border:1px solid var(--line);border-radius:99px;padding:5px 12px}
+
+/* faq */
+.faq{margin-top:46px;border-top:1px solid var(--line)}
+.q{border-bottom:1px solid var(--line)}
+.q button{all:unset;cursor:pointer;display:flex;width:100%;align-items:center;justify-content:space-between;gap:20px;padding:24px 4px;font-size:17px;font-weight:500;transition:color .2s}
+.q button:hover{color:#fff}
+.q .pm{width:26px;height:26px;border-radius:50%;border:1px solid var(--line2);position:relative;flex:none;transition:transform .5s var(--spring),background .3s}
+.q .pm::before,.q .pm::after{content:"";position:absolute;left:50%;top:50%;width:10px;height:1.5px;background:currentColor;transform:translate(-50%,-50%);transition:transform .4s var(--ease)}
+.q .pm::after{transform:translate(-50%,-50%) rotate(90deg)}
+.q.open .pm{transform:rotate(180deg);background:#fff;color:#000}
+.q.open .pm::after{transform:translate(-50%,-50%) rotate(0)}
+.q .a{display:grid;grid-template-rows:0fr;transition:grid-template-rows .5s var(--ease)}
+.q.open .a{grid-template-rows:1fr}
+.q .a > div{overflow:hidden;color:var(--mute);font-size:15px}
+.q .a > div p{padding:0 4px 24px;max-width:780px}
+
+/* final cta */
+.final{text-align:center;position:relative;border:1px solid var(--line);border-radius:30px;padding:90px 30px;overflow:hidden;background:radial-gradient(ellipse at 50% 120%,#ffffff1a,transparent 60%)}
+.final .orb{position:absolute;width:520px;height:520px;left:50%;top:50%;margin:-260px;border-radius:50%;background:conic-gradient(from 0deg,transparent,#ffffff22,transparent 40%);filter:blur(40px);animation:spin 14s linear infinite;pointer-events:none}
+@keyframes spin{to{transform:rotate(360deg)}}
+.final img.cube{width:84px;height:84px;margin-bottom:22px;animation:float 4s ease-in-out infinite;filter:drop-shadow(0 18px 40px #ffffff30)}
+@keyframes float{50%{transform:translateY(-10px) rotate(3deg)}}
+
+footer{border-top:1px solid var(--line);padding:36px 0;color:var(--dim);font-size:13px}
+footer .wrap{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap}
+footer a:hover{color:var(--text)}
+
+/* toast */
+#toast{position:fixed;left:50%;bottom:28px;transform:translate(-50%,30px);opacity:0;z-index:90;background:#fff;color:#000;border-radius:14px;padding:13px 18px;font-size:14px;font-weight:500;box-shadow:0 20px 60px -10px #000;transition:all .5s var(--spring);display:flex;gap:10px;align-items:center;max-width:calc(100vw - 32px)}
+#toast.show{opacity:1;transform:translate(-50%,0)}
+
+@media (max-width:900px){
+  .feats{grid-template-columns:1fr}.fc.big{grid-column:auto}
+  .stats{grid-template-columns:1fr 1fr}.st:nth-child(2){border-right:0}.st:nth-child(-n+2){border-bottom:1px solid var(--line)}
+  .split{grid-template-columns:1fr;gap:50px}.shot2{position:relative;top:0}
+  .nlinks{display:none}.brand{margin-right:auto}
+  section{padding:90px 0}
+}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}h1 .ln span,.rv{transform:none!important;opacity:1!important}.win{transform:none!important}}
+</style>
+</head>
+<body>
+
+<div id="intro"><img class="il" src="img/logo.png" alt=""><div class="ib"><i></i></div></div>
+<canvas id="fx"></canvas>
+<div class="grid-bg"></div>
+<div class="spot"></div>
+
+<nav id="nav">
+  <div class="wrap">
+    <a class="brand" href="#top"><img src="img/logo.png" alt="">NEXIA</a>
+    <div class="nlinks">
+      <a href="#features">ฟีเจอร์</a>
+      <a href="#install">วิธีติดตั้ง</a>
+      <a href="#faq">คำถามที่พบบ่อย</a>
+    </div>
+    <a class="npill" href="#" data-dl>ดาวน์โหลด</a>
+  </div>
+</nav>
+
+<main id="top">
+  <!-- HERO -->
+  <div class="hero wrap">
+    <div class="badge rv"><span class="dot"></span><b id="vBadge">ใหม่</b><span id="vText">Nexia Launcher สำหรับ Windows</span></div>
+    <h1>
+      <span class="ln"><span class="shine">กดเล่น</span> <span class="outline">ทันที.</span></span>
+      <span class="ln"><span>ไม่ต้องลงมอดเอง</span></span>
+    </h1>
+    <p class="sub rv">ตัวเปิด Minecraft Java ของ <b>Novalabs Studio</b> — ล็อกอิน Microsoft แล้วเลือก instance ที่แอดมินเตรียมไว้
+      Nexia โหลด <span class="scr" data-scramble="Forge / Fabric / มอด / Java">Forge / Fabric / มอด / Java</span> ให้ครบในคลิกเดียว</p>
+    <div class="ctaRow rv">
+      <a class="dl magnet" href="#" data-dl>
+        <span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v12m0 0-5-5m5 5 5-5M5 20h14"/></svg></span>
+        <span class="t">ดาวน์โหลดสำหรับ Windows<small id="dlMeta">กำลังโหลดข้อมูลเวอร์ชัน...</small></span>
+      </a>
+      <a class="ghost" href="https://github.com/zxzzdea-arch/nexia-launcher-java/releases" target="_blank" rel="noopener">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.53-1.33-1.28-1.69-1.28-1.69-1.05-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.56-.29-5.25-1.28-5.25-5.69 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.42-2.69 5.4-5.26 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z"/></svg>
+        ทุกเวอร์ชัน
+      </a>
+    </div>
+    <div class="meta rv"><span>Windows 10 / 11 · 64-bit</span><span>·</span><span>ฟรี</span><span>·</span><span>อัปเดตตัวเองอัตโนมัติ</span></div>
+
+    <div class="stage rv">
+      <div class="win" id="win"><img src="img/home.webp" alt="หน้าจอ Nexia Launcher" width="1280" height="780"><div class="glare"></div></div>
+    </div>
+  </div>
+
+  <div class="mq"><div class="tr" id="mq"></div></div>
+
+  <!-- FEATURES -->
+  <section id="features">
+    <div class="wrap">
+      <div class="eyebrow rv">Features</div>
+      <h2 class="rv">ทุกอย่างที่ต้องใช้<br>อยู่ในปุ่มเดียว</h2>
+      <p class="lead rv">ไม่ต้องหาไฟล์มอด ไม่ต้องลง Forge เอง ไม่ต้องเปิด Minecraft Launcher — แค่กดเล่น</p>
+      <div class="feats">
+        <div class="fc big rv tilt">
+          <span class="tag">AUTO-SYNC</span>
+          <div class="fi"><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg></div>
+          <h3>อัปเดตมอดเองทุกครั้งที่เปิด</h3>
+          <p>แอดมินเปลี่ยนมอดเมื่อไหร่ ผู้เล่นได้ทันที — โหลดเฉพาะไฟล์ที่เปลี่ยน ลบเวอร์ชันเก่าให้เอง เน็ตหลุดก็โหลดต่อจากที่ค้าง</p>
+          <div class="term" id="term"></div>
+        </div>
+        <div class="fc rv tilt">
+          <div class="fi"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="1"/><rect x="13" y="3" width="8" height="8" rx="1"/><rect x="3" y="13" width="8" height="8" rx="1"/><rect x="13" y="13" width="8" height="8" rx="1"/></svg></div>
+          <h3>ล็อกอิน Microsoft ในตัว</h3>
+          <p>ใช้บัญชีที่ซื้อ Minecraft Java ล็อกอินผ่านหน้า Microsoft โดยตรง Nexia ไม่เห็นรหัสผ่าน</p>
+        </div>
+        <div class="fc rv tilt">
+          <div class="fi"><svg viewBox="0 0 24 24"><path d="M5 3l14 9-14 9V3z"/></svg></div>
+          <h3>เปิดเกมได้เลย</h3>
+          <p>ติดตั้ง Java, Minecraft, Forge หรือ Fabric ให้อัตโนมัติ แล้วเปิดเกมตรงจาก Nexia</p>
+        </div>
+        <div class="fc rv tilt">
+          <div class="fi"><svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg></div>
+          <h3>มอดเข้ารหัส</h3>
+          <p>ไฟล์มอดเก็บแบบเข้ารหัส AES-256 ชื่อไฟล์สุ่ม ล็อกกับเครื่อง ก๊อปไปใช้ที่อื่นไม่ได้</p>
+        </div>
+        <div class="fc rv tilt">
+          <div class="fi"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h7"/><circle cx="18" cy="16" r="3"/></svg></div>
+          <h3>ตั้ง RAM · ดู Log</h3>
+          <p>ปรับ RAM ราย instance ดู log เกมสด ๆ ถ้าแครชจะบอกสาเหตุพร้อมปุ่มเปิด crash report</p>
+        </div>
+        <div class="fc rv tilt">
+          <div class="fi"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.3 3.3-5 6.5-5s5.7 1.7 6.5 5"/><path d="m16 11 2 2 4-4"/></svg></div>
+          <h3>Whitelist ราย instance</h3>
+          <p>เห็นเฉพาะ instance ที่ได้สิทธิ์ แอดมินเพิ่มชื่อเมื่อไหร่ กดรีเฟรชก็เข้าได้ทันที</p>
+        </div>
+        <div class="fc big rv tilt">
+          <span class="tag">RICH PRESENCE</span>
+          <div class="fi"><svg viewBox="0 0 24 24"><path d="M8 12h.01M16 12h.01"/><path d="M7.5 7.5C9 6.7 10.5 6.3 12 6.3s3 .4 4.5 1.2c1.7 2.6 2.4 5.4 2.2 8.4-1.3 1-2.6 1.6-4 2l-.9-1.5M7.5 7.5c-1.7 2.6-2.4 5.4-2.2 8.4 1.3 1 2.6 1.6 4 2l.9-1.5"/></svg></div>
+          <h3>Discord Rich Presence</h3>
+          <p>เพื่อนในดิสเห็นว่ากำลังเล่น instance ไหน เล่นมานานเท่าไหร่</p>
+        </div>
+      </div>
+
+      <div class="stats rv">
+        <div class="st"><b data-count="0" id="sDl">—</b><span>ยอดดาวน์โหลด</span></div>
+        <div class="st"><b id="sVer">—</b><span>เวอร์ชันล่าสุด</span></div>
+        <div class="st"><b id="sSize">—</b><span>ขนาดตัวติดตั้ง</span></div>
+        <div class="st"><b data-count="1" data-suffix=" คลิก">1 คลิก</b><span>จากเปิดแอปถึงเข้าเกม</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- INSTALL -->
+  <section id="install">
+    <div class="wrap split">
+      <div>
+        <div class="eyebrow rv">Install</div>
+        <h2 class="rv">4 ขั้นตอน<br>ก็เข้าเกมได้</h2>
+        <div class="steps" id="steps">
+          <div class="rail"><i></i></div>
+          <div class="step rv"><div class="n">01</div><div><h4>ดาวน์โหลดตัวติดตั้ง</h4><p>กดปุ่มดาวน์โหลดด้านบน ถ้า Edge เตือน ให้กด <span class="kbd">⋯</span> → <span class="kbd">Keep</span> → <span class="kbd">Keep anyway</span></p></div></div>
+          <div class="step rv"><div class="n">02</div><div><h4>เปิดไฟล์ติดตั้ง</h4><p>ถ้าขึ้นจอฟ้า “Windows protected your PC” ให้กด <span class="kbd">More info</span> → <span class="kbd">Run anyway</span> (ไฟล์ยังไม่ได้เซ็นรับรอง ไม่ใช่ไวรัส)</p></div></div>
+          <div class="step rv"><div class="n">03</div><div><h4>ล็อกอิน Microsoft</h4><p>ใช้บัญชีที่มี Minecraft: Java Edition แจ้งชื่อในเกมให้แอดมินเพิ่มเข้า whitelist</p></div></div>
+          <div class="step rv"><div class="n">04</div><div><h4>เลือก instance แล้วกดเล่น</h4><p>ครั้งแรกจะโหลดนานหน่อย (Java + Minecraft + มอด) ครั้งต่อไปเข้าได้เลย</p></div></div>
+        </div>
+        <div class="req rv"><span>Windows 10/11 64-bit</span><span>Minecraft: Java Edition</span><span>RAM 8 GB ขึ้นไป แนะนำ</span><span>พื้นที่ว่าง ~5 GB</span></div>
+      </div>
+      <div class="shot2 rv"><img src="img/inst.webp" alt="หน้า instance ใน Nexia" loading="lazy" width="1280" height="780"></div>
+    </div>
+  </section>
+
+  <!-- FAQ -->
+  <section id="faq">
+    <div class="wrap">
+      <div class="eyebrow rv">FAQ</div>
+      <h2 class="rv">มีคำถาม?</h2>
+      <div class="faq">
+        <div class="q rv"><button>ล็อกอินแล้วไม่เห็น instance เลย<span class="pm"></span></button><div class="a"><div><p>แปลว่าชื่อในเกมของคุณยังไม่อยู่ใน whitelist หรือยังไม่ได้รับสิทธิ์ instance นั้น ส่งชื่อ Minecraft ให้แอดมิน พอเพิ่มแล้วกดรีเฟรช (F5) ใน Nexia ได้เลย</p></div></div></div>
+        <div class="q rv"><button>ต้องใช้ Minecraft Launcher ตัวจริงไหม<span class="pm"></span></button><div class="a"><div><p>ไม่ต้อง Nexia ล็อกอิน Microsoft และเปิดเกมเองทั้งหมด ไฟล์เกมแยกเก็บไว้ที่ <span class="kbd">%APPDATA%\.nexia</span> ไม่ยุ่งกับ .minecraft เดิม</p></div></div></div>
+        <div class="q rv"><button>Windows / Edge เตือนว่าไฟล์อันตราย<span class="pm"></span></button><div class="a"><div><p>เป็นคำเตือนปกติของไฟล์ที่ยังไม่ได้เซ็นรับรองและยังมีคนโหลดไม่เยอะ ตัวติดตั้ง build อัตโนมัติจาก GitHub ของ Novalabs กด Keep anyway และ Run anyway ได้ ส่วนการอัปเดตครั้งต่อไปทำในแอป ไม่เตือนอีก</p></div></div></div>
+        <div class="q rv"><button>เกมแครช / เข้าไม่ได้ ทำยังไง<span class="pm"></span></button><div class="a"><div><p>เปิดแท็บ Log ใน instance แล้วกด “คัดลอก” ส่งให้แอดมิน ถ้ามีมอดซ้ำหรือผิดเวอร์ชัน แท็บ “เนื้อหา” จะขึ้นเตือนสีแดงพร้อมปุ่มปิดมอดตัวนั้น</p></div></div></div>
+        <div class="q rv"><button>ต้องอัปเดต Nexia เองไหม<span class="pm"></span></button><div class="a"><div><p>ไม่ต้อง Nexia เช็กเวอร์ชันใหม่ทุกครั้งที่เปิด โหลดเองเบื้องหลัง แล้วขึ้นปุ่มให้กดรีสตาร์ทเพื่ออัปเดต</p></div></div></div>
+      </div>
+    </div>
+  </section>
+
+  <section style="padding-top:20px">
+    <div class="wrap">
+      <div class="final rv">
+        <div class="orb"></div>
+        <img class="cube" src="img/logo.png" alt="">
+        <h2>พร้อมเข้าเซิร์ฟแล้ว?</h2>
+        <p class="lead" style="margin:0 auto 34px">โหลด Nexia แล้วกดเล่นได้เลย</p>
+        <a class="dl magnet" href="#" data-dl>
+          <span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v12m0 0-5-5m5 5 5-5M5 20h14"/></svg></span>
+          <span class="t">ดาวน์โหลด Nexia Launcher<small class="dlMeta2">Windows · 64-bit</small></span>
+        </a>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>© <span id="yr"></span> Novalabs Studio · MC.IN.TH</span>
+    <span><a href="https://github.com/zxzzdea-arch/nexia-launcher-java/releases" target="_blank" rel="noopener">GitHub Releases</a></span>
+  </div>
+</footer>
+<div id="toast"></div>
+
+<script>
+const REPO = 'zxzzdea-arch/nexia-launcher-java';
+const FALLBACK = `https://github.com/${REPO}/releases/latest`;
+const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let dlUrl = FALLBACK;
+$('#yr').textContent = new Date().getFullYear();
+
+// ---------- intro ----------
+window.addEventListener('load', () => setTimeout(() => {
+  $('#intro').classList.add('out');
+  document.body.classList.add('ready');
+  setTimeout(() => $('#intro').remove(), 1100);
+  scramble($('.scr'));
+}, reduce ? 0 : 1150));
+
+// ---------- release info ----------
+const fmtMB = (b) => (b / 1048576).toFixed(1) + ' MB';
+const thaiDate = (d) => new Date(d).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: 'numeric' });
+fetch(`https://api.github.com/repos/${REPO}/releases?per_page=30`).then((r) => (r.ok ? r.json() : Promise.reject(r.status))).then((rels) => {
+  rels = rels.filter((r) => !r.draft && !r.prerelease);
+  const latest = rels[0]; if (!latest) throw 0;
+  const exe = latest.assets.find((a) => /\.exe$/i.test(a.name));
+  const total = rels.reduce((s, r) => s + r.assets.filter((a) => /\.exe$/i.test(a.name)).reduce((x, a) => x + a.download_count, 0), 0);
+  const v = latest.tag_name.replace(/^v/, '');
+  if (exe) dlUrl = exe.browser_download_url;
+  $('#dlMeta').textContent = `v${v} · ${exe ? fmtMB(exe.size) : ''} · ${thaiDate(latest.published_at)}`;
+  $$('.dlMeta2').forEach((e) => (e.textContent = `v${v} · Windows · 64-bit`));
+  $('#vBadge').textContent = 'v' + v; $('#vText').textContent = 'เวอร์ชันล่าสุด ออกเมื่อ ' + thaiDate(latest.published_at);
+  $('#sVer').textContent = 'v' + v;
+  $('#sSize').textContent = exe ? fmtMB(exe.size) : '—';
+  $('#sDl').dataset.count = total; $('#sDl').textContent = '0';
+  if (statsSeen) countUp($('#sDl'));
+}).catch(() => {
+  $('#dlMeta').textContent = 'Windows 10 / 11 · 64-bit';
+  $('#sVer').textContent = 'ล่าสุด'; $('#sSize').textContent = '~90 MB'; $('#sDl').textContent = '—'; delete $('#sDl').dataset.count;
+});
+
+// ---------- download click ----------
+function toast(t) { const el = $('#toast'); el.innerHTML = t; el.classList.add('show'); clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove('show'), 6000); }
+$$('[data-dl]').forEach((a) => a.addEventListener('click', (e) => {
+  e.preventDefault();
+  if (a.classList.contains('dl')) {
+    const r = a.getBoundingClientRect(), s = Math.max(r.width, r.height);
+    const rip = Object.assign(document.createElement('span'), { className: 'rip' });
+    Object.assign(rip.style, { width: s + 'px', height: s + 'px', left: e.clientX - r.left - s / 2 + 'px', top: e.clientY - r.top - s / 2 + 'px' });
+    a.append(rip); setTimeout(() => rip.remove(), 700);
+  }
+  location.href = dlUrl;
+  toast('⬇️ กำลังดาวน์โหลด… ถ้า Edge เตือน กด <b>⋯ → Keep → Keep anyway</b>');
+}));
+
+// ---------- scramble text ----------
+function scramble(el) {
+  if (!el || reduce) return;
+  const words = ['Forge / Fabric / มอด / Java', 'Java 17 + Minecraft 1.20.1', 'มอด 100+ ตัว อัตโนมัติ', 'Forge / Fabric / มอด / Java'];
+  const chars = '!<>-_/[]{}=+*^?#01ABCDEFX';
+  let wi = 0;
+  const run = (to) => {
+    const from = el.textContent, len = Math.max(from.length, to.length);
+    const q = [...Array(len)].map((_, i) => ({ from: from[i] || '', to: to[i] || '', s: Math.floor(Math.random() * 18), e: Math.floor(Math.random() * 18) + 18 }));
+    let f = 0;
+    const tick = () => {
+      let out = '', done = 0;
+      for (const c of q) {
+        if (f >= c.e) { done++; out += c.to; }
+        else if (f >= c.s) out += chars[Math.floor(Math.random() * chars.length)];
+        else out += c.from;
+      }
+      el.textContent = out;
+      if (done < q.length) { f++; requestAnimationFrame(tick); }
+    };
+    tick();
+  };
+  setInterval(() => { wi = (wi + 1) % words.length; run(words[wi]); }, 3200);
+}
+
+// ---------- marquee ----------
+const MQ = ['FORGE', 'FABRIC', 'MICROSOFT LOGIN', 'AUTO UPDATE', 'DISCORD PRESENCE', 'ENCRYPTED MODS', 'RAM CONTROL', 'LIVE LOGS', 'RESUME DOWNLOAD', 'WHITELIST'];
+$('#mq').innerHTML = [...MQ, ...MQ].map((t) => `<span>${t}</span>`).join('');
+
+// ---------- reveal on scroll ----------
+const io = new IntersectionObserver((es) => es.forEach((e) => {
+  if (!e.isIntersecting) return;
+  const sibs = [...e.target.parentElement.children].filter((x) => x.classList.contains('rv'));
+  e.target.style.transitionDelay = Math.min(sibs.indexOf(e.target), 6) * 70 + 'ms';
+  e.target.classList.add('in'); io.unobserve(e.target);
+}), { threshold: .14, rootMargin: '0px 0px -6% 0px' });
+$$('.rv').forEach((el) => io.observe(el));
+
+// ---------- count up ----------
+let statsSeen = false;
+function countUp(el) {
+  const to = Number(el.dataset.count); if (!Number.isFinite(to) || el.dataset.done) return;
+  el.dataset.done = 1; const suf = el.dataset.suffix || ''; const t0 = performance.now(), D = 1600;
+  const step = (t) => { const p = Math.min(1, (t - t0) / D), v = Math.round(to * (1 - Math.pow(1 - p, 4))); el.textContent = v.toLocaleString('th-TH') + suf; if (p < 1) requestAnimationFrame(step); };
+  requestAnimationFrame(step);
+}
+new IntersectionObserver((es, o) => es.forEach((e) => { if (e.isIntersecting) { statsSeen = true; $$('[data-count]').forEach(countUp); o.disconnect(); } }), { threshold: .4 }).observe($('.stats'));
+
+// ---------- fake terminal ----------
+const TERM = [
+  ['w', '› nexia sync artitect'],
+  ['', '  กำลังตรวจไฟล์... 152 ไฟล์'],
+  ['', '  ลบมอดเก่า: letsdo-bakery-forge-1.1.15.jar'],
+  ['', '  ↓ letsdo-bakery-forge-2.0.6.jar   1.2 MB'],
+  ['ok', '  ✓ อัปเดต 1 ไฟล์ · ที่เหลือครบแล้ว'],
+  ['ok', '  ✓ เปิด Minecraft 1.20.1 · Forge 47.4.29'],
+];
+let termStarted = false;
+function runTerm() {
+  if (termStarted) return; termStarted = true;
+  const el = $('#term'); let li = 0, ci = 0, html = '';
+  const tick = () => {
+    if (li >= TERM.length) { el.innerHTML = html + '<span class="cur"></span>'; setTimeout(() => { html = ''; li = 0; ci = 0; tick(); }, 3500); return; }
+    const [cls, line] = TERM[li];
+    ci++;
+    el.innerHTML = html + `<span class="${cls}">${line.slice(0, ci)}</span><span class="cur"></span>`;
+    if (ci >= line.length) { html += `<span class="${cls}">${line}</span><br>`; li++; ci = 0; setTimeout(tick, li === 1 ? 260 : 380); }
+    else setTimeout(tick, li === 0 ? 45 : 12);
+  };
+  tick();
+}
+new IntersectionObserver((es, o) => es.forEach((e) => { if (e.isIntersecting) { runTerm(); o.disconnect(); } }), { threshold: .3 }).observe($('#term'));
+
+// ---------- FAQ ----------
+$$('.q button').forEach((b) => b.addEventListener('click', () => {
+  const q = b.parentElement, open = q.classList.contains('open');
+  $$('.q.open').forEach((x) => x.classList.remove('open'));
+  if (!open) q.classList.add('open');
+}));
+
+// ---------- pointer effects ----------
+let mx = innerWidth / 2, my = innerHeight / 3;
+addEventListener('pointermove', (e) => {
+  mx = e.clientX; my = e.clientY;
+  document.documentElement.style.setProperty('--mx', mx + 'px');
+  document.documentElement.style.setProperty('--my', my + 'px');
+}, { passive: true });
+// spotlight border on cards + tilt
+$$('.tilt').forEach((c) => {
+  c.addEventListener('pointermove', (e) => {
+    const r = c.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+    c.style.setProperty('--x', x + 'px'); c.style.setProperty('--y', y + 'px');
+    if (!reduce) c.style.transform = `perspective(900px) rotateX(${(0.5 - y / r.height) * 6}deg) rotateY(${(x / r.width - 0.5) * 6}deg) translateY(-4px)`;
+  });
+  c.addEventListener('pointerleave', () => (c.style.transform = ''));
+});
+// magnetic buttons
+$$('.magnet').forEach((b) => {
+  b.addEventListener('pointermove', (e) => {
+    if (reduce) return;
+    const r = b.getBoundingClientRect();
+    b.style.transform = `translate(${(e.clientX - r.left - r.width / 2) * 0.18}px, ${(e.clientY - r.top - r.height / 2) * 0.28}px) scale(1.03)`;
+  });
+  b.addEventListener('pointerleave', () => (b.style.transform = ''));
+});
+
+// ---------- scroll: nav, app window tilt, step rail ----------
+const win = $('#win'), steps = $('#steps');
+function onScroll() {
+  const y = scrollY;
+  $('#nav').classList.toggle('solid', y > 30);
+  if (!reduce) {
+    const r = win.getBoundingClientRect(), vh = innerHeight;
+    const p = Math.min(1, Math.max(0, (vh - r.top) / (vh * 0.9)));
+    win.style.transform = `rotateX(${24 * (1 - p)}deg) scale(${0.92 + 0.08 * p}) translateY(${40 * (1 - p)}px)`;
+  }
+  const sr = steps.getBoundingClientRect();
+  const sp = Math.min(1, Math.max(0, (innerHeight * 0.6 - sr.top) / sr.height));
+  steps.style.setProperty('--p', sp * 100 + '%');
+  $('.steps .rail i').style.height = sp * 100 + '%';
+  $$('.step', steps).forEach((s) => s.classList.toggle('lit', s.getBoundingClientRect().top < innerHeight * 0.6));
+}
+addEventListener('scroll', onScroll, { passive: true }); onScroll();
+win.addEventListener('pointermove', (e) => { const r = win.getBoundingClientRect(); win.style.setProperty('--gx', e.clientX - r.left + 'px'); win.style.setProperty('--gy', e.clientY - r.top + 'px'); });
+
+// ---------- particle field ----------
+(() => {
+  const cv = $('#fx'), ctx = cv.getContext('2d');
+  let W, H, pts = [], dpr = Math.min(2, devicePixelRatio || 1);
+  const N = () => Math.min(90, Math.floor(innerWidth * innerHeight / 16000));
+  function resize() {
+    W = cv.width = innerWidth * dpr; H = cv.height = innerHeight * dpr;
+    cv.style.width = innerWidth + 'px'; cv.style.height = innerHeight + 'px';
+    pts = Array.from({ length: N() }, () => ({ x: Math.random() * W, y: Math.random() * H, vx: (Math.random() - .5) * .25 * dpr, vy: (Math.random() - .5) * .25 * dpr, r: (Math.random() * 1.3 + .4) * dpr }));
+  }
+  resize(); addEventListener('resize', resize);
+  if (reduce) return;
+  const LINK = 130 * dpr;
+  (function frame() {
+    ctx.clearRect(0, 0, W, H);
+    const px = mx * dpr, py = my * dpr;
+    for (const p of pts) {
+      const dx = px - p.x, dy = py - p.y, d = Math.hypot(dx, dy);
+      if (d < 180 * dpr) { p.x -= dx / d * .6; p.y -= dy / d * .6; }
+      p.x += p.vx; p.y += p.vy;
+      if (p.x < 0 || p.x > W) p.vx *= -1;
+      if (p.y < 0 || p.y > H) p.vy *= -1;
+      ctx.fillStyle = 'rgba(255,255,255,.55)'; ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 7); ctx.fill();
+    }
+    for (let i = 0; i < pts.length; i++) for (let j = i + 1; j < pts.length; j++) {
+      const a = pts[i], b = pts[j], d = Math.hypot(a.x - b.x, a.y - b.y);
+      if (d < LINK) { ctx.strokeStyle = `rgba(255,255,255,${(1 - d / LINK) * .12})`; ctx.lineWidth = dpr * .7; ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); }
+    }
+    requestAnimationFrame(frame);
+  })();
+})();
+</script>
+</body>
+</html>

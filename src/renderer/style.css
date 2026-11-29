@@ -516,3 +516,10 @@ body.ready #app:not(.hide){animation:appIn .8s var(--ease) both}
 .libSide .btn.go{margin-top:auto;justify-content:center}
 .trow.extra .fname .pill{margin-left:6px}
 @media (max-width:760px){.libMain{grid-template-columns:1fr}}
+
+/* ปุ่มคัดลอกชื่อ */
+.helloRow{display:flex;align-items:center;gap:10px}
+.helloRow.center{justify-content:center}
+.copyName{opacity:.55;transition:opacity .2s,transform .2s}
+.copyName:hover{opacity:1}
+.copyName.ok{opacity:1;color:var(--ok);transform:scale(1.1)}

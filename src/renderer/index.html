@@ -85,7 +85,7 @@
         <div class="hello">
           <div>
             <div class="eyebrow">ยินดีต้อนรับกลับมา</div>
-            <h1 class="display" id="helloName">—</h1>
+            <div class="helloRow"><h1 class="display" id="helloName">—</h1><button class="btn icon ghost sm copyName" id="helloCopy" title="คัดลอกชื่อ"><svg><use href="#i-copy"/></svg></button></div>
           </div>
           <button class="btn ghost refresh" id="refreshBtn" title="รีเฟรชรายการ (F5)">
             <span class="rIco"><svg class="rRing" viewBox="0 0 36 36"><circle cx="18" cy="18" r="16"/></svg><svg class="rArrow"><use href="#i-refresh"/></svg><svg class="rCheck" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span>
@@ -247,7 +247,7 @@
 <div class="skinModal hide" id="skinModal" role="dialog" aria-modal="true" aria-label="สกินของฉัน">
   <div class="skinBox">
     <button class="btn icon sm skinX" id="skinX" title="ปิด">✕</button>
-    <div class="skinHead"><b id="skinName"></b><span class="muted small mono" id="skinUuid"></span></div>
+    <div class="skinHead"><div class="helloRow center"><b id="skinName"></b><button class="btn icon ghost sm copyName" id="skinCopy" title="คัดลอกชื่อ"><svg><use href="#i-copy"/></svg></button></div><span class="muted small mono" id="skinUuid"></span></div>
     <div class="skinStage"><canvas id="skinCanvas" width="300" height="380"></canvas><img id="skinFallback" class="hide" alt=""></div>
     <div class="muted small skinMsg" id="skinMsg"></div>
     <div class="skinActs">

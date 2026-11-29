@@ -175,6 +175,13 @@ function closeSkin() {
   setTimeout(() => { m.classList.add('hide'); if (skinViewer) skinViewer.renderPaused = true; }, 250);
 }
 [$('railHead'), $('sHead')].forEach((el) => { if (!el) return; el.style.cursor = 'pointer'; el.title = 'ดูสกินของฉัน'; el.onclick = openSkin; });
+async function copyName(btn) {
+  const n = S.acc?.name; if (!n) return;
+  await copyText(n); toast('คัดลอกชื่อ ' + n + ' แล้ว');
+  btn.classList.add('ok'); setTimeout(() => btn.classList.remove('ok'), 1200);
+}
+$('helloCopy').onclick = (e) => copyName(e.currentTarget);
+$('skinCopy').onclick = (e) => copyName(e.currentTarget);
 $('skinX').onclick = closeSkin;
 $('skinModal').onclick = (e) => { if (e.target.id === 'skinModal') closeSkin(); };
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('skinModal').classList.contains('hide')) closeSkin(); });

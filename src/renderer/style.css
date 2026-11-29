@@ -400,7 +400,7 @@ button,.btn,.tab,.railBtn,.seg button,.chip,.pill,.sw,.tb{user-select:none;-webk
 .rCheck{fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:24;stroke-dashoffset:24;opacity:0}
 .rRing{inset:-5px!important;width:28px!important;height:28px!important;transform:rotate(-90deg);opacity:0}
 .rRing circle{fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-dasharray:100.5;stroke-dashoffset:0}
-.btn.refresh.spin .rArrow{animation:rspin .7s cubic-bezier(.5,.1,.5,.9) infinite}
+.btn.refresh.busy .rArrow{animation:rspin .7s cubic-bezier(.5,.1,.5,.9) infinite}
 @keyframes rspin{to{transform:rotate(360deg)}}
 .btn.refresh.done{color:var(--ok);border-color:rgba(134,227,176,.4);background:rgba(134,227,176,.07)}
 .btn.refresh.done .rArrow{opacity:0;transform:scale(.4) rotate(180deg)}

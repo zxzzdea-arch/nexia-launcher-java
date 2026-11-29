@@ -103,13 +103,13 @@ async function doRefresh() {
     return;
   }
   refreshing = true; clearTimeout(cdTimer);
-  b.classList.remove('done', 'cool', 'fail'); b.classList.add('spin'); b.querySelector('.rTxt').textContent = 'กำลังรีเฟรช';
+  b.classList.remove('done', 'cool', 'fail'); b.classList.add('busy'); b.querySelector('.rTxt').textContent = 'กำลังรีเฟรช';
   const t0 = Date.now();
   let ok = false;
   try { ok = (await load(true)) !== false && !S.data.offline; } catch (e) { toast('รีเฟรชไม่สำเร็จ: ' + clean(e), true); }
   await new Promise((r) => setTimeout(r, Math.max(0, 650 - (Date.now() - t0)))); // ให้หมุนครบรอบสวย ๆ
   refreshing = false;
-  b.classList.remove('spin');
+  b.classList.remove('busy');
   if (!ok) {   // ไม่สำเร็จ → บอกตรง ๆ และให้กดใหม่ได้เร็ว
     b.classList.add('fail'); b.querySelector('.rTxt').textContent = 'ลองใหม่';
     refreshUntil = Date.now() + 2000;

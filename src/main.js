@@ -213,6 +213,10 @@ ipcMain.handle('open:path', (_e, p) => {
 
 // ---------- account (ล็อกอิน Microsoft ในตัว Nexia) ----------
 async function currentAccount() { return auth.readAccount(); }
+// เปิดลิงก์ภายนอก — อนุญาตเฉพาะเว็บทางการของ Minecraft / Nexia เท่านั้น
+ipcMain.handle('open:url', (_e, u) => {
+  if (typeof u === 'string' && /^https:\/\/(www\.)?(minecraft\.net|nexiateam\.site)\//.test(u)) require('electron').shell.openExternal(u);
+});
 ipcMain.handle('account:get', async () => ({ current: auth.readAccount() }));
 ipcMain.handle('account:login', async () => {
   const a = await auth.login(win);

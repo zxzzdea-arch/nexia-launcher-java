@@ -37,7 +37,7 @@ jobs:
             Write-Host ""
           }
           # 1) ไฟล์ติดตั้ง + ไฟล์อัปเดต -> _rel/   (latest.yml, .exe, .7z, .blockmap)
-          Get-ChildItem dist -File | Where-Object { $_.Name -match '\.(exe|7z|blockmap)$' -or $_.Name -eq 'latest.yml' } | ForEach-Object {
+          Get-ChildItem dist -Recurse -File | Where-Object { $_.FullName -notmatch 'win-unpacked' } | Where-Object { $_.Name -match '\.(exe|7z|blockmap)$' -or $_.Name -eq 'latest.yml' } | ForEach-Object {
             $t = if ($_.Name.EndsWith('.yml')) { 'text/yaml' } else { 'application/octet-stream' }
             Put $_.FullName "_rel/$($_.Name)" $t
           }

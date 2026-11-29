@@ -249,7 +249,7 @@ a.mi:hover img{transform:scale(1.05)}
 .person .linkish{margin-left:4px}
 .partners{display:grid;gap:12px}
 .partner{display:grid;grid-template-columns:88px 1fr auto;gap:22px;align-items:center;padding:20px 24px 20px 20px;border-radius:22px}
-.partner img,.partner .ph{width:88px;height:88px;border-radius:50%;object-fit:cover;background:#000;border:1px solid var(--line2)}
+.partner img,.partner .ph{width:88px;height:88px;border-radius:50%;object-fit:contain;padding:6px;background:#000;border:1px solid var(--line2)}
 .partner p{margin:4px 0 0;color:var(--mute);font-size:15px}
 @media (max-width:620px){.partner{grid-template-columns:64px 1fr}.partner img,.partner .ph{width:64px;height:64px}.partner .end{grid-column:1/-1}}
 .gifts{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:14px}
@@ -337,7 +337,7 @@ select.input{appearance:none;background-image:linear-gradient(45deg,transparent 
 .msg{font-size:14px;min-height:1.5em;margin:4px 0 12px}
 .msg.err{color:var(--danger)}.msg.ok{color:var(--ok)}
 .drop{display:flex;gap:14px;align-items:center}
-.drop .pv{width:84px;height:84px;border-radius:12px;background:#07070a;border:1px dashed var(--line2);object-fit:cover;flex-shrink:0}
+.drop .pv{width:84px;height:84px;border-radius:12px;background:#07070a;border:1px dashed var(--line2);object-fit:contain;flex-shrink:0}
 .mgrid{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px}
 .mrow{position:relative;width:96px}
 .mrow img,.mrow .mv{width:96px;height:64px;object-fit:cover;border:1px solid var(--line2);border-radius:10px;display:grid;place-items:center;background:#07070a;font-size:12px;color:var(--mute)}
@@ -358,7 +358,7 @@ select.input{appearance:none;background-image:linear-gradient(45deg,transparent 
 .side button i{font-style:normal;opacity:.6;font-size:13px}
 @media (max-width:820px){.admin{grid-template-columns:1fr}.side{position:static;flex-direction:row;overflow-x:auto;gap:4px;padding-bottom:6px;scrollbar-width:none}.side button{white-space:nowrap;flex-shrink:0}}
 .rows .row{display:grid;grid-template-columns:56px 1fr auto;gap:16px;align-items:center;padding:14px 0;border-top:1px solid var(--line)}
-.rows .row .ph{width:56px;height:56px;border-radius:12px;object-fit:cover;background:#18181b;display:grid;place-items:center;color:var(--dim);font:700 20px "Plex"}
+.rows .row .ph{width:56px;height:56px;border-radius:12px;object-fit:contain;background:#18181b;display:grid;place-items:center;color:var(--dim);font:700 20px "Plex"}
 .rows .row h4{font:600 16.5px/1.3 "Plex"}
 .rows .row .sub{font-size:13.5px;color:var(--mute);margin-top:2px;overflow-wrap:anywhere}
 .rows .ops{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
@@ -404,6 +404,7 @@ footer a:hover{color:var(--text)}
 .ncard{display:flex;flex-direction:column;gap:6px;min-width:0}
 .ncard .cv{aspect-ratio:4/3;border-radius:18px;background:#000;border:1px solid var(--line);overflow:hidden;position:relative;margin-bottom:10px;transition:border-color .3s,transform .5s var(--ease)}
 .ncard:hover .cv{border-color:#ffffff60;transform:translateY(-4px)}
+.ncard .cv img.fit,.mi img.fit,.gift .img img.fit,.board-img img.fit,.cd-row img.fit{object-fit:contain;padding:5%;background:#000}
 .ncard .cv img{width:100%;height:100%;object-fit:cover;transition:transform 1s var(--ease),opacity .8s var(--ease)}
 .ncard:hover .cv img{transform:scale(1.06)}
 .ncard .cvph{position:absolute;inset:0;display:grid;place-items:center;font:700 34px/1 "Plex";color:#ffffff14;letter-spacing:.1em;text-transform:uppercase}
@@ -417,7 +418,8 @@ footer a:hover{color:var(--text)}
 .sc-bg{position:absolute;inset:0;z-index:0}
 .sc-l{position:absolute;inset:-2%;background-size:cover;background-position:center;opacity:0;transform:scale(1.1);transition:opacity 1.3s var(--ease),transform 8s linear}
 .sc-l.on{opacity:1;transform:scale(1)}
-.sc-l.logo{background-size:min(70%,900px) auto;background-repeat:no-repeat;background-position:80% 40%;filter:brightness(.55)}
+.sc-l.logo{inset:12% 5% 30% 42%;background-size:contain;background-repeat:no-repeat;background-position:center;filter:brightness(.6)}
+@media (max-width:760px){.sc-l.logo{inset:8% 8% 55% 8%}}
 .sc-bg::after{content:"";position:absolute;inset:0;background:linear-gradient(0deg,var(--bg) 2%,#07070ab0 30%,transparent 70%),linear-gradient(90deg,#07070ae0 10%,#07070a66 45%,transparent 75%)}
 .sc-ghost{position:absolute;right:-.04em;top:8%;z-index:1;font-size:clamp(90px,16vw,240px);font-weight:700;letter-spacing:-.05em;color:#ffffff07;-webkit-text-stroke:1px #ffffff18;white-space:nowrap;pointer-events:none;text-transform:uppercase}
 .sc-in{position:relative;z-index:2;width:100%;padding-top:120px;padding-bottom:44px}
@@ -432,7 +434,7 @@ footer a:hover{color:var(--text)}
 .thumbs{display:flex;gap:12px;overflow-x:auto;padding:4px 2px 10px;scrollbar-width:none;scroll-snap-type:x mandatory}
 .thumbs::-webkit-scrollbar{display:none}
 .th{flex:none;width:168px;aspect-ratio:16/10;border-radius:14px;border:1px solid #ffffff22;background:#000;overflow:hidden;position:relative;cursor:pointer;padding:0;scroll-snap-align:start;transition:border-color .3s,transform .4s var(--spring),box-shadow .3s}
-.th img{width:100%;height:100%;object-fit:cover;opacity:.55;transition:opacity .4s,transform .8s var(--ease)}
+.th img{width:100%;height:100%;object-fit:contain;padding:12px 12px 24px;opacity:.55;transition:opacity .4s,transform .8s var(--ease)}
 .th span{position:absolute;left:10px;bottom:8px;font-size:12.5px;font-weight:600;text-shadow:0 2px 8px #000;color:#fff;max-width:calc(100% - 20px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .th:hover{transform:translateY(-3px)}
 .th:hover img{opacity:.85;transform:scale(1.05)}
@@ -463,7 +465,7 @@ footer a:hover{color:var(--text)}
 .pstrip{display:flex;flex-wrap:wrap;gap:12px}
 .pl{display:flex;align-items:center;gap:12px;padding:8px 20px 8px 8px;border-radius:99px;border:1px solid var(--line);background:var(--card);filter:grayscale(1);opacity:.7;transition:filter .4s,opacity .4s,border-color .3s,transform .4s var(--spring);font-weight:600;font-size:14.5px}
 .pl:hover{filter:none;opacity:1;border-color:#555;transform:translateY(-2px)}
-.pl img,.pl .ph{width:42px;height:42px;border-radius:50%;object-fit:cover;background:#000}
+.pl img,.pl .ph{width:42px;height:42px;border-radius:50%;object-fit:contain;background:#000;padding:3px}
 
 /* footer */
 footer{border-top:0;padding:0;position:relative}
@@ -624,6 +626,11 @@ header.top{view-transition-name:hdr}
       <div class="chips" id="mem-chips"></div>
       <div id="member-list" class="members"></div>
     </div>
+  </section>
+
+  <!-- JOIN (ลิงก์สมัครสมาชิก) -->
+  <section class="page" id="p-join">
+    <div class="wrap" id="join-root"></div>
   </section>
 
   <!-- PARTNERS -->
@@ -1030,6 +1037,7 @@ const VIEWS = {
       </article>`).join('') : `<p class="empty">ยังไม่มีกิจกรรม</p>`;
   },
   async launcher(){ loadLauncher(); },
+  join: renderJoin,
   admin: renderAdmin
 };
 
@@ -1253,6 +1261,78 @@ document.addEventListener('click', e => {
   location.href = dlUrl + '?src=web';
   toast('⬇️ กำลังดาวน์โหลด… ถ้า Edge เตือน กด <b>⋯ → Keep → Keep anyway</b>', 6000);
 });
+
+/* ---------- สมาชิกกรอกการ์ดของตัวเอง (#join/<ลิงก์>) ---------- */
+async function memberApi(path, tokn, opt = {}){
+  const r = await fetch(API + path, {...opt, headers:{...(opt.headers || {}), 'X-Member-Token': tokn}});
+  let j = {}; try{ j = await r.json(); }catch(e){}
+  if(!r.ok) throw new Error(j.error || 'เชื่อมต่อเซิร์ฟเวอร์ไม่สำเร็จ');
+  return j;
+}
+async function renderJoin(){
+  const root = $('#join-root');
+  const tokn = (location.hash.split('/')[1] || '').trim();
+  root.innerHTML = `<div class="page-head"><div class="eyebrow">Member</div><h1 class="h-page">กำลังตรวจลิงก์…</h1></div>`;
+  let info;
+  try{ if(!tokn) throw new Error('ลิงก์ไม่ครบ'); info = await memberApi('/api/site/me-member', tokn); }
+  catch(e){
+    root.innerHTML = `<div class="page-head"><div class="eyebrow">Member</div><h1 class="h-page">ลิงก์ใช้ไม่ได้</h1>
+      <p class="lead">${esc(e.message)} — ขอลิงก์ใหม่จากแอดมิน Nexia Studio</p></div><a class="btn ghost" href="#home">กลับหน้าแรก</a>`;
+    initGhosts(); return;
+  }
+  const m = info.member || {};
+  const isNew = !m.name;
+  root.innerHTML = `
+    <div class="page-head"><div class="eyebrow">Member</div><h1 class="h-page">${isNew ? 'สมัครสมาชิก' : 'แก้ไขการ์ดของคุณ'}</h1>
+      <p class="lead">กรอกข้อมูลการ์ดสมาชิกของคุณ บันทึกแล้วขึ้นหน้า Member ทันที · ลิงก์นี้ใช้ได้กับการ์ดของคุณใบเดียว <b style="color:#fff">อย่าแชร์ให้คนอื่น</b> และเก็บไว้เพื่อกลับมาแก้ไขภายหลัง</p></div>
+    <div class="auth">
+      <form class="panel glow" id="join-form" novalidate>
+        <div class="field"><label for="j-name">ชื่อ *</label><input class="input" id="j-name" maxlength="60" value="${esc(m.name)}" required></div>
+        <div class="field"><label for="j-role">บทบาท / ตัวละคร</label><input class="input" id="j-role" maxlength="80" value="${esc(m.role)}" placeholder="เช่น นักเรียน Towa"></div>
+        <div class="field"><label for="j-proj">โปรเจกต์ / กลุ่ม</label><input class="input" id="j-proj" maxlength="60" value="${esc(m.project)}" placeholder="เช่น Blackveil Requiem"></div>
+        <div class="field"><label for="j-photo">รูปโปรไฟล์</label>
+          <div class="drop"><img class="pv" id="j-pv" src="${img(m.photo) || BLANK}" alt="">
+          <div style="display:flex;flex-direction:column;gap:6px;align-items:flex-start"><input type="file" id="j-photo" accept="image/*" class="tiny"><span class="tiny muted" id="j-note"></span><button type="button" class="linkish tiny" id="j-clear">ลบรูป</button></div></div></div>
+        <div class="field"><label for="j-bio">แนะนำตัวสั้น ๆ</label><textarea class="input" id="j-bio" maxlength="400" style="min-height:100px">${esc(m.bio)}</textarea></div>
+        <div class="field"><label for="j-ll">ชื่อลิงก์</label><input class="input" id="j-ll" maxlength="30" value="${esc(m.linkLabel)}" placeholder="YouTube / TikTok / Discord"></div>
+        <div class="field"><label for="j-lu">ลิงก์ (ขึ้นต้นด้วย https://)</label><input class="input" id="j-lu" type="url" maxlength="300" value="${esc(m.linkUrl)}"></div>
+        <div class="msg err" id="j-msg"></div>
+        <button class="btn" style="width:100%" id="j-save">${isNew ? 'สมัครสมาชิก' : 'บันทึกการแก้ไข'}</button>
+      </form>
+      <div><div class="eyebrow" style="margin-bottom:16px">ตัวอย่างการ์ด</div><div class="members" style="grid-template-columns:minmax(0,280px)" id="j-card"></div>
+        <p class="small muted" style="margin-top:16px">${isNew ? '' : '<a class="linkish" href="#members">ดูการ์ดในหน้า Member →</a>'}</p></div>
+    </div>`;
+  let photo = m.photo || '', busy = false;
+  const val = () => ({ name:$('#j-name').value.trim(), role:$('#j-role').value.trim(), project:$('#j-proj').value.trim(), photo,
+    bio:$('#j-bio').value.trim(), linkLabel:$('#j-ll').value.trim(), linkUrl:$('#j-lu').value.trim() });
+  const preview = () => { const v = val(); $('#j-card').innerHTML = memberCard({...v, name: v.name || 'ชื่อของคุณ'}); $$('#j-card .rv').forEach(e => e.classList.add('in')); prepImages(); };
+  $('#join-form').oninput = preview; preview();
+  $('#j-photo').onchange = async () => {
+    const f = $('#j-photo').files[0]; if(!f) return;
+    busy = true; $('#j-save').disabled = true; $('#j-note').textContent = 'กำลังอัปโหลด…';
+    try{
+      const b = f.type === 'image/gif' ? f : await shrink(f, 800);
+      if(b.size > 8 * 1048576) throw new Error('รูปใหญ่เกิน 8MB');
+      const j = await memberApi('/api/site/member-upload', tokn, {method:'POST', body:b, headers:{'Content-Type': b.type}});
+      photo = j.url; $('#j-pv').src = img(photo); $('#j-note').textContent = ''; preview();
+    }catch(e){ $('#j-note').textContent = ''; toast(e.message); }
+    busy = false; $('#j-save').disabled = false;
+  };
+  $('#j-clear').onclick = () => { photo = ''; $('#j-photo').value = ''; $('#j-pv').src = BLANK; preview(); };
+  $('#join-form').onsubmit = async e => {
+    e.preventDefault(); if(busy) return;
+    const v = val(), msg = $('#j-msg'); msg.textContent = '';
+    if(!v.name){ msg.textContent = 'กรอกชื่อก่อน'; $('#j-name').focus(); return; }
+    if(v.linkUrl && !safeUrl(v.linkUrl)){ msg.textContent = 'ลิงก์ต้องขึ้นต้นด้วย https://'; $('#j-lu').focus(); return; }
+    const btn = $('#j-save'); btn.disabled = true; btn.textContent = 'กำลังบันทึก…';
+    try{
+      await memberApi('/api/site/me-member', tokn, {method:'PUT', body:JSON.stringify(v), headers:{'Content-Type':'application/json'}});
+      CACHE = null; toast(isNew ? '🎉 สมัครสมาชิกแล้ว การ์ดของคุณขึ้นหน้า Member แล้ว' : 'บันทึกการ์ดแล้ว', 4000);
+      if(isNew) renderJoin(); else { btn.disabled = false; btn.textContent = 'บันทึกการแก้ไข'; }
+    }catch(err){ msg.textContent = err.message; btn.disabled = false; btn.textContent = isNew ? 'สมัครสมาชิก' : 'บันทึกการแก้ไข'; }
+  };
+  initGhosts();
+}
 
 /* ---------- admin login ---------- */
 function renderLogin(){
@@ -1485,6 +1565,10 @@ async function renderAdminPanel(){
       <div class="field"><label for="pt-lead">คำอธิบายใต้หัวข้อ (เว้นว่าง = ไม่แสดง)</label><textarea class="input" id="pt-lead" style="min-height:70px">${esc(S.partnersLead)}</textarea></div>
       <div class="field"><label for="pt-nav">ชื่อในเมนู (เว้นว่าง = ใช้ชื่อเดียวกับหัวข้อใหญ่)</label><input class="input" id="pt-nav" value="${esc(S.partnersNav)}"></div>
       <button class="btn sm">บันทึกหัวข้อ</button></form>` : ''}
+    ${adminTab==='members' ? `<div class="switch" style="display:block;margin-bottom:18px">
+      <b>ลิงก์สมัครสมาชิก</b><div class="small muted" style="margin-bottom:12px">สร้าง 1 ลิงก์ต่อ 1 คน แล้วส่งให้เขา · คนที่ได้ลิงก์เพิ่มการ์ดของตัวเองได้ 1 ใบ และแก้ไขได้แค่ของตัวเอง · ยกเลิกลิงก์เมื่อไหร่ก็ได้</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><input class="input" id="inv-note" maxlength="80" placeholder="ส่งให้ใคร (เช่น ชื่อ Discord) — ไม่บังคับ" style="flex:1;min-width:200px"><button type="button" class="btn sm" data-newinv style="min-height:46px">+ สร้างลิงก์</button></div>
+      <div class="rows" id="inv-list" style="margin-top:10px"><p class="small muted">กำลังโหลด…</p></div></div>` : ''}
     <div class="rows">${items.length ? items.map(x => {
       const [t, subt, im] = s.row(x);
       return `<div class="row" data-id="${esc(x.id)}">
@@ -1500,9 +1584,24 @@ async function renderAdminPanel(){
     const n = {...S, partnersTitle:$('#pt-title').value.trim() || 'พันธมิตร', partnersLead:$('#pt-lead').value.trim(), partnersNav:$('#pt-nav').value.trim()};
     try{ await DB.saveSettings(n); SET = n; renderNav(); toast('บันทึกหัวข้อพันธมิตรแล้ว'); }catch(err){ toast(err.message); }
   };
+  if(adminTab === 'members') loadInvites();
   panel.onclick = async e => {
     const row = e.target.closest('.row'), id = row?.dataset.id;
     try{
+      if(e.target.closest('[data-newinv]')){
+        const j = await api('/api/site/invite', {method:'POST', body:JSON.stringify({note:$('#inv-note').value.trim()})});
+        $('#inv-note').value = '';
+        await copyText(location.origin + '/#join/' + j.token);
+        toast('สร้างลิงก์แล้ว และคัดลอกให้แล้ว — ส่งให้สมาชิกได้เลย', 4000);
+        return loadInvites();
+      }
+      const ci = e.target.closest('[data-copyinv]');
+      if(ci){ await copyText(location.origin + '/#join/' + ci.dataset.copyinv); return toast('คัดลอกลิงก์แล้ว'); }
+      const ri = e.target.closest('[data-revinv]');
+      if(ri){
+        if(!confirm('ยกเลิกลิงก์นี้? คนที่ถือลิงก์จะแก้การ์ดไม่ได้อีก (การ์ดที่กรอกไว้ยังอยู่ ลบเองได้ด้านล่าง)')) return;
+        await api('/api/site/invite/' + ri.dataset.revinv, {method:'DELETE'}); toast('ยกเลิกลิงก์แล้ว'); return loadInvites();
+      }
       if(e.target.closest('[data-new]')) return openEditor(adminTab, null);
       if(e.target.closest('[data-cdswitch]')){ S.showCountdown = !S.showCountdown; await DB.saveSettings(S); toast(S.showCountdown ? 'เปิด Countdown แล้ว' : 'ปิด Countdown แล้ว'); return renderAdminPanel(); }
       if(e.target.closest('[data-edit]')) return openEditor(adminTab, items.find(x => x.id === id));
@@ -1523,6 +1622,21 @@ async function renderAdminPanel(){
     it.status = e.target.value;
     try{ await DB.put('projects', it); toast('เปลี่ยนสถานะเป็น “' + STATUS[it.status] + '” แล้ว'); renderAdminPanel(); }catch(err){ toast(err.message); }
   };
+}
+async function copyText(t){
+  try{ await navigator.clipboard.writeText(t); }
+  catch(e){ prompt('คัดลอกลิงก์นี้', t); }
+}
+async function loadInvites(){
+  const box = $('#inv-list'); if(!box) return;
+  try{
+    const list = await api('/api/site/invites');
+    box.innerHTML = list.length ? list.map(v => `<div class="row" style="grid-template-columns:1fr auto">
+      <div><h4>${esc(v.name || v.note || 'ยังไม่ได้ตั้งชื่อ')}</h4>
+      <div class="sub">${v.revoked ? 'ยกเลิกแล้ว' : v.used_at ? 'กรอกการ์ดแล้ว' : 'ยังไม่ได้กรอก'}${v.note && v.name ? ' · ส่งให้ ' + esc(v.note) : ''} · สร้างเมื่อ ${fmtDate(v.created_at)}</div></div>
+      <div class="ops">${v.revoked ? '' : `<button type="button" class="btn sm ghost" data-copyinv="${esc(v.token)}">คัดลอกลิงก์</button><button type="button" class="btn sm danger" data-revinv="${esc(v.token)}">ยกเลิก</button>`}</div></div>`).join('')
+      : `<p class="small muted" style="padding-top:8px">ยังไม่มีลิงก์</p>`;
+  }catch(e){ box.innerHTML = `<p class="small" style="color:var(--danger)">${esc(e.message)}</p>`; }
 }
 function quickProj(x){
   return `<div class="quick">
@@ -1656,9 +1770,17 @@ function reveal(){ $$('.page.on .rv:not(.in), .page.on + * .rv:not(.in)').forEac
 // รูปค่อย ๆ จางขึ้นเมื่อโหลดเสร็จ (ไม่กระพริบ)
 function prepImages(){
   $$('main img:not(.ok)').forEach(i => {
-    if(i.complete && i.naturalWidth) i.classList.add('ok');
-    else if(!i.dataset.w){ i.dataset.w = 1; const ok = () => i.classList.add('ok'); i.addEventListener('load', ok, {once:true}); i.addEventListener('error', ok, {once:true}); }
+    const ok = () => { fitImg(i); i.classList.add('ok'); };
+    if(i.complete && i.naturalWidth) ok();
+    else if(!i.dataset.w){ i.dataset.w = 1; i.addEventListener('load', ok, {once:true}); i.addEventListener('error', () => i.classList.add('ok'), {once:true}); }
   });
+}
+// รูปที่สัดส่วนต่างจากกรอบมาก (เช่นโลโก้ยาว ๆ) แสดงเต็มรูปแทนการครอป
+function fitImg(i){
+  if(!i.closest('.cv,.mi,.gift .img,.board-img,.cd-row')) return;
+  const b = i.getBoundingClientRect(); if(!i.naturalWidth || !b.width || !b.height) return;
+  const r = (i.naturalWidth / i.naturalHeight) / (b.width / b.height);
+  i.classList.toggle('fit', r > 1.35 || r < 0.74 || /\.png(\?|$)/i.test(i.src) && r !== 1);
 }
 // ตัวหนังสือจาง ๆ ด้านหลังหัวข้อ
 function initGhosts(){

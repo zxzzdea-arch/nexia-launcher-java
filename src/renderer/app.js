@@ -151,12 +151,22 @@ async function openSkin() {
     }
     skinViewer.renderPaused = false;
     cv.classList.remove('hide'); fb.classList.add('hide');
-    let ok = false;
-    for (const u of [`https://crafatar.com/skins/${id}`, `https://mc-heads.net/skin/${id}`]) {
-      try { await skinViewer.loadSkin(u, { model: 'auto-detect' }); ok = true; break; } catch {}
+    // ดึงสกินจริงจาก Mojang ผ่านตัวลอนเชอร์ (เว็บกลางอย่าง crafatar ชอบส่ง Steve/Alex มาแทน)
+    let ok = false, d = null;
+    try { d = await nexia.skin?.(); } catch {}
+    if (d && d.skin) {
+      try { await skinViewer.loadSkin(d.skin, { model: d.slim ? 'slim' : 'default' }); ok = true; } catch {}
+      if (d.cape) skinViewer.loadCape(d.cape).catch(() => skinViewer.resetCape?.()); else skinViewer.resetCape?.();
+    } else if (d && d.skin === null) {
+      // บัญชีนี้ไม่ได้ตั้งสกิน → Mojang ใช้สกินเริ่มต้น
+      try { await skinViewer.loadSkin(`https://mc-heads.net/skin/${id}`, { model: 'auto-detect' }); ok = true; } catch {}
+      skinViewer.resetCape?.();
+    }
+    if (!ok) {
+      try { await skinViewer.loadSkin(`https://mc-heads.net/skin/${id}`, { model: 'auto-detect' }); ok = true; } catch {}
+      skinViewer.resetCape?.();
     }
     if (!ok) return fallback();
-    skinViewer.loadCape(`https://crafatar.com/capes/${id}`).catch(() => skinViewer.resetCape?.());
     $('skinMsg').textContent = 'ลากเพื่อหมุนดูรอบตัว · เลื่อนลูกกลิ้งเพื่อซูม';
   } catch { fallback(); }
 }

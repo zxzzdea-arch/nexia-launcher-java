@@ -58,6 +58,8 @@ contextBridge.exposeInMainWorld('nexia', {
   gameLogStart: (id) => ipcRenderer.invoke('logs:game:start', id),
   gameLogStop: () => ipcRenderer.invoke('logs:game:stop'),
   installUpdate: () => ipcRenderer.invoke('updater:install'),
+  downloadUpdate: () => ipcRenderer.invoke('updater:download'),
+  updaterState: () => ipcRenderer.invoke('updater:state'),
   onProgress: on('progress'),
   onLog: on('log'),
   onGameLog: on('gamelog'),

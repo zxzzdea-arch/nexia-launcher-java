@@ -120,6 +120,7 @@ function createWindow() {
     Menu.buildFromTemplate(items).popup({ window: win });
   });
   win.once('ready-to-show', () => win.show());
+  win.webContents.on('did-finish-load', () => { if (upd.state !== 'idle') setTimeout(() => win?.webContents.send('updater', upd), 1200); });
   win.on('maximize', () => win.webContents.send('maximized', true));
   win.on('unmaximize', () => win.webContents.send('maximized', false));
 }
@@ -139,18 +140,40 @@ app.whenReady().then(() => {
     try { for (const d of fs.readdirSync(path.join(mc.NEXIA_DIR, 'instances'))) await vault.wipe(mc.instanceDir(d)); } catch {}
   }, 3000);
   log(`Nexia Launcher v${app.getVersion()} — ${os.type()} ${os.release()}, RAM ${Math.round(os.totalmem() / 1073741824)} GB`);
-  if (app.isPackaged) {
-    try {
-      const { autoUpdater } = require('electron-updater');
-      autoUpdater.on('update-available', (i) => { log('พบเวอร์ชันใหม่ ' + i.version); win?.webContents.send('updater', { state: 'available', version: i.version }); });
-      autoUpdater.on('download-progress', (p) => win?.webContents.send('updater', { state: 'downloading', percent: p.percent }));
-      autoUpdater.on('update-downloaded', () => win?.webContents.send('updater', { state: 'ready' }));
-      autoUpdater.on('error', (e) => log('อัปเดตไม่สำเร็จ: ' + e.message, 'warn'));
-      ipcMain.handle('updater:install', () => autoUpdater.quitAndInstall());
-      autoUpdater.checkForUpdates().catch(() => {});
-    } catch {}
-  }
+  setupUpdater();
 });
+
+// ---------- อัปเดตลอนเชอร์: เช็กทันทีที่เปิด → ถามกลางจอ → กดอัปเดตค่อยโหลด ----------
+let upd = { state: 'idle', current: app.getVersion() };
+const sendUpd = (u) => { upd = { ...upd, ...u }; win?.webContents.send('updater', upd); };
+ipcMain.handle('updater:state', () => upd);
+let updater = null;
+function setupUpdater() {
+  if (!app.isPackaged) return;
+  try {
+    const { autoUpdater } = require('electron-updater');
+    updater = autoUpdater;
+    autoUpdater.autoDownload = false;            // ให้ผู้เล่นเลือกก่อน
+    autoUpdater.autoInstallOnAppQuit = true;
+    autoUpdater.on('update-available', (i) => { log('พบเวอร์ชันใหม่ ' + i.version); sendUpd({ state: 'available', version: i.version, error: '' }); });
+    autoUpdater.on('update-not-available', () => { if (upd.state === 'checking') sendUpd({ state: 'idle' }); });
+    autoUpdater.on('download-progress', (p) => sendUpd({ state: 'downloading', percent: p.percent, bps: p.bytesPerSecond, transferred: p.transferred, total: p.total }));
+    autoUpdater.on('update-downloaded', () => {
+      sendUpd({ state: 'ready', percent: 100 });
+      if (upd.installNow && !games.size) setTimeout(() => autoUpdater.quitAndInstall(true, true), 900);
+    });
+    autoUpdater.on('error', (e) => { log('อัปเดตไม่สำเร็จ: ' + e.message, 'warn'); if (upd.state === 'downloading' || upd.installNow) sendUpd({ state: 'error', error: e.message }); });
+    const check = () => { if (['downloading', 'ready'].includes(upd.state)) return; autoUpdater.checkForUpdates().catch(() => {}); };
+    check();
+    setInterval(check, 30 * 60 * 1000);
+  } catch {}
+}
+ipcMain.handle('updater:download', async () => {
+  if (!updater) throw new Error('อัปเดตได้เฉพาะตัวที่ติดตั้งแล้ว');
+  sendUpd({ state: 'downloading', percent: 0, installNow: true, error: '' });
+  await updater.downloadUpdate();
+});
+ipcMain.handle('updater:install', () => { if (updater) updater.quitAndInstall(true, true); });
 app.on('window-all-closed', () => { for (const g of games.values()) { try { g.child.stdout.destroy(); g.child.stderr.destroy(); g.child.unref(); } catch {} } app.quit(); });
 app.on('before-quit', () => { rpc.stop(); });
 

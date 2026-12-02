@@ -13,7 +13,9 @@ const APPDATA = process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roami
 const NEXIA_DIR = path.join(APPDATA, '.nexia');
 const INSTANCES_DIR = path.join(NEXIA_DIR, 'instances');
 
-const instanceDir = (id) => path.join(INSTANCES_DIR, id);
+// instance ที่ผู้เล่นสร้างเอง (id ขึ้นต้น c_) เก็บแยกโฟลเดอร์ custom/
+const isCustom = (id) => /^c_[a-z0-9]{6,20}$/.test(String(id || ''));
+const instanceDir = (id) => isCustom(id) ? path.join(NEXIA_DIR, 'custom', id) : path.join(INSTANCES_DIR, id);
 
 // ---------------- API ----------------
 // ยืนยันตัวตนด้วย Minecraft access token (เซิร์ฟเวอร์เช็กกับ Mojang ว่าเป็นบัญชีนี้จริง — ปลอมชื่อไม่ได้)
@@ -329,4 +331,4 @@ async function removeLocal(id, rel) {
   await writeJson(statePath, st);
 }
 
-module.exports = { setTokenProvider, download, syncFiles, modPlan, removeLocal, isVaulted, api, localState, instanceDir, NEXIA_DIR, cancelled };
+module.exports = { isCustom, setTokenProvider, download, syncFiles, modPlan, removeLocal, isVaulted, api, localState, instanceDir, NEXIA_DIR, cancelled };

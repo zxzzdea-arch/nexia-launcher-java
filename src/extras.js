@@ -79,7 +79,9 @@ async function writeList(gameDir, list) {
   await fsp.writeFile(f + '.tmp', JSON.stringify(list, null, 2));
   await fsp.rename(f + '.tmp', f);
 }
-const fileOf = (gameDir, x) => x.kind === 'mod' ? path.join(extrasDir(gameDir), 'mods', x.file) : path.join(gameDir, KINDS[x.kind], x.file);
+// instance Custom: มอดอยู่ใน mods/ ตรง ๆ (ไม่ซ่อน) · instance เซิร์ฟเวอร์: เก็บแยกใน .nexia-extras แล้วก๊อปตอนกดเล่น
+const isCustomDir = (gameDir) => fs.existsSync(path.join(gameDir, 'nexia-custom.json'));
+const fileOf = (gameDir, x) => x.kind === 'mod' && !isCustomDir(gameDir) ? path.join(extrasDir(gameDir), 'mods', x.file) : path.join(gameDir, KINDS[x.kind], x.file);
 const safeName = (n) => /^[^\\/:*?"<>|\x00-\x1f]{1,180}$/.test(n) && !/^\.+$/.test(n);
 
 async function sha512(file) {
@@ -87,7 +89,7 @@ async function sha512(file) {
 }
 
 // ติดตั้งรุ่นที่เลือก (+ มอดที่ต้องใช้ร่วม ที่ยังไม่มี)
-async function install({ gameDir, versionId, inst, haveIds = [], noMods = false, log = () => {}, depth = 0 }) {
+async function install({ gameDir, versionId, inst, haveIds = [], noMods = false, noDeps = false, log = () => {}, depth = 0 }) {
   const v = await get('/version/' + encodeURIComponent(versionId));
   const p = await get('/project/' + encodeURIComponent(v.project_id));
   const kind = p.project_type;
@@ -119,7 +121,7 @@ async function install({ gameDir, versionId, inst, haveIds = [], noMods = false,
 
   // มอดที่ต้องใช้ร่วม (required) → ลงให้ด้วยถ้ายังไม่มี
   const added = [item.title];
-  if (kind === 'mod' && depth < 2) {
+  if (kind === 'mod' && depth < 2 && !noDeps) {
     const have = new Set([...haveIds, ...next.flatMap((x) => [x.slug, ...(x.ids || [])])].map((s) => String(s).toLowerCase()));
     for (const d of v.dependencies || []) {
       if (d.dependency_type !== 'required' || !d.project_id) continue;
@@ -140,8 +142,8 @@ async function install({ gameDir, versionId, inst, haveIds = [], noMods = false,
 async function setEnabled(gameDir, project, on) {
   const list = await readList(gameDir);
   const x = list.find((i) => i.project === project); if (!x) throw new Error('ไม่พบรายการนี้');
-  if (x.kind !== 'mod') {
-    // shader/resource pack: ปิด = เปลี่ยนชื่อไฟล์ให้เกมไม่เห็น
+  if (x.kind !== 'mod' || isCustomDir(gameDir)) {
+    // shader/resource pack (และมอดของ Custom): ปิด = เปลี่ยนชื่อไฟล์ให้เกมไม่เห็น
     const a = fileOf(gameDir, x), b = a + '.disabled';
     try { on ? await fsp.rename(b, a) : await fsp.rename(a, b); }
     catch (e) { if (/EBUSY|EPERM|EACCES/.test(e.code)) throw new Error('ไฟล์นี้เกมใช้อยู่ — ปิดใช้งานในเกมก่อน (ตั้งค่า → Shader/Resource Packs) แล้วลองใหม่'); }
@@ -162,7 +164,8 @@ async function remove(gameDir, project) {
 // สถานะ: รายการของเสริม + ไฟล์ใน shaderpacks/resourcepacks ที่ไม่ได้มาจากแอดมินหรือคลัง
 async function state(gameDir, adminPaths) {
   const list = await readList(gameDir);
-  for (const x of list) { try { await fsp.access(fileOf(gameDir, x) + (x.kind !== 'mod' && !x.enabled ? '.disabled' : '')); x.missing = false; } catch { x.missing = true; } }
+  const cust = isCustomDir(gameDir);
+  for (const x of list) { try { await fsp.access(fileOf(gameDir, x) + ((x.kind !== 'mod' || cust) && !x.enabled ? '.disabled' : '')); x.missing = false; } catch { x.missing = true; } }
   const known = new Set([...adminPaths, ...list.filter((x) => x.kind !== 'mod').map((x) => KINDS[x.kind] + '/' + x.file)].map((s) => s.toLowerCase()));
   const loose = [];
   for (const d of ['shaderpacks', 'resourcepacks']) {
@@ -190,4 +193,4 @@ async function materialize(gameDir, log = () => {}) {
   return n;
 }
 
-module.exports = { search, versions, install, setEnabled, remove, state, materialize, readList, parseLink };
+module.exports = { search, versions, install, setEnabled, remove, state, materialize, readList, writeList, parseLink, isCustomDir };

@@ -113,6 +113,8 @@ async function removeAll(id) { await fsp.rm(instDir(id), { recursive: true, forc
 
 // ลบไฟล์มอดที่ถอดรหัสไว้ (เฉพาะไฟล์ชั้นบนของ mods/ — เก็บโฟลเดอร์ cache ของมอดอื่นไว้ เช่น .connector)
 async function wipe(gameDir) {
+  // instance Custom: มอดเป็นไฟล์ของผู้เล่นเอง ห้ามลบเด็ดขาด
+  try { await fsp.access(path.join(gameDir, 'nexia-custom.json')); return 0; } catch {}
   const dir = path.join(gameDir, 'mods');
   let ents = [];
   try { ents = await fsp.readdir(dir, { withFileTypes: true }); } catch { return 0; }

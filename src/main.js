@@ -9,6 +9,7 @@ const game = require('./game');
 const auth = require('./auth');
 const vault = require('./vault');
 const javaMod = require('./java');
+const custom = require('./custom');
 const { Presence } = require('./discord');
 const { DISCORD_CLIENT_ID, DISCORD_LOGO_URL } = require('./config');
 const LOGO = DISCORD_LOGO_URL || 'nexia';
@@ -23,7 +24,7 @@ const launcherLog = [];
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
 const readSettings = () => { try { return JSON.parse(fs.readFileSync(settingsFile(), 'utf8')); } catch { return {}; } };
 const writeSettings = (s) => { const f = settingsFile(); fs.writeFileSync(f + '.tmp', JSON.stringify(s, null, 2)); fs.renameSync(f + '.tmp', f); };
-const DEFAULTS = { defaultRam: 0, ramOverrides: {}, javaPath: '', minimizeOnPlay: true, javaArgs: '', discordRpc: true, disabledMods: {}, javaOverrides: {} };
+const DEFAULTS = { defaultRam: 0, ramOverrides: {}, javaPath: '', minimizeOnPlay: true, javaArgs: '', discordRpc: true, disabledMods: {}, javaOverrides: {}, lang: 'th', accent: '#ffffff', tone: 'dark' };
 const getSettings = () => ({ ...DEFAULTS, ...readSettings() });
 
 // ---------- log ----------
@@ -47,15 +48,17 @@ function updatePresence() {
   let a;
   if (P.playing && inst(P.playing.id)) {
     const i = inst(P.playing.id);
-    a = { details: `กำลังเล่น ${i.name}`, state: `Minecraft ${i.mc_version} · ${cap(i.loader)}`, startTimestamp: P.playing.since, ...art(i) };
+    a = i.custom
+      ? { details: `กำลังเล่น ${i.name}`, state: `Custom instance · Minecraft ${i.mc_version} ${cap(i.loader)}`, startTimestamp: P.playing.since, ...art(i) }
+      : { details: `กำลังเล่น ${i.name}`, state: `เซิร์ฟเวอร์ · Minecraft ${i.mc_version} · ${cap(i.loader)}`, startTimestamp: P.playing.since, ...art(i) };
   } else if (P.prep && inst(P.prep.id)) {
     const i = inst(P.prep.id);
     a = { details: `กำลังเตรียม ${i.name}`, state: P.prep.pct != null ? `อัปเดต ${P.prep.pct}%` : 'กำลังติดตั้ง...', startTimestamp: appStart, ...art(i) };
   } else if (P.view === 'instance' && inst(P.id)) {
     const i = inst(P.id);
-    a = { details: `กำลังดู ${i.name}`, state: 'อยู่ใน Nexia Launcher', startTimestamp: appStart, ...art(i) };
+    a = { details: `กำลังดู ${i.name}`, state: i.custom ? 'Custom instance · Nexia Launcher' : 'อยู่ใน Nexia Launcher', startTimestamp: appStart, ...art(i) };
   } else {
-    const label = { library: 'กำลังเลือก instance', settings: 'อยู่ในหน้าตั้งค่า', logs: 'อยู่ในหน้า Log' }[P.view] || 'อยู่ในหน้าหลัก';
+    const label = { library: 'กำลังเลือก instance', custom: 'กำลังจัดการ instance ของตัวเอง', settings: 'อยู่ในหน้าตั้งค่า', logs: 'อยู่ในหน้า Log' }[P.view] || 'อยู่ในหน้าหลัก';
     a = { details: label, state: 'Nexia Launcher', startTimestamp: appStart, ...art(null) };
   }
   rpc.set(a);
@@ -122,10 +125,11 @@ function createWindow() {
 }
 
 if (!app.requestSingleInstanceLock()) app.quit();
-app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
+app.on('second-instance', (_e, argv) => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } offerPacks(argv); });
 
 app.whenReady().then(() => {
   createWindow();
+  offerPacks(process.argv.slice(1));
   rpc.setEnabled(getSettings().discordRpc);
   updatePresence();
   setInterval(watchGame, 8000);
@@ -197,6 +201,7 @@ ipcMain.handle('java:setOverride', (_e, id, p) => {
 });
 // ---------- ล้าง instance (ลบทุกอย่าง โหลดใหม่หมด) ----------
 ipcMain.handle('instances:clear', async (_e, id) => {
+  if (mc.isCustom(id)) throw new Error('ใช้ปุ่มลบ instance แทน');
   if (games.has(id) || busy.has(id)) throw new Error('ปิดเกม/รอโหลดเสร็จก่อนแล้วค่อยล้าง');
   await vault.removeAll(id);
   await fs.promises.rm(mc.instanceDir(id), { recursive: true, force: true, maxRetries: 3 });
@@ -206,6 +211,7 @@ ipcMain.handle('instances:clear', async (_e, id) => {
   log('ล้าง instance แล้ว — กดเล่นเพื่อโหลดใหม่ทั้งหมด', 'warn', id);
 });
 ipcMain.handle('open:path', (_e, p) => {
+  if (p !== 'data' && !mc.isCustom(p) && !/^[a-z0-9][a-z0-9-]{0,40}$/.test(String(p || ''))) throw new Error('path ไม่ถูกต้อง');
   const target = p === 'data' ? path.join(process.env.APPDATA || os.homedir(), '.nexia') : mc.instanceDir(p);
   fs.mkdirSync(target, { recursive: true });
   shell.openPath(target);
@@ -275,12 +281,70 @@ ipcMain.handle('instances:list', async () => {
   return data;
 });
 
-ipcMain.handle('instances:manifest', async (_e, id) => mc.api(await currentAccount(), `/instances/${encodeURIComponent(id)}/manifest`));
+ipcMain.handle('instances:manifest', async (_e, id) => mc.isCustom(id) ? custom.files(id) : mc.api(await currentAccount(), `/instances/${encodeURIComponent(id)}/manifest`));
 
 function setPlaying(id) {
   P.playing = id ? { id, since: Date.now() } : null;
   win?.webContents.send('game:running', id);
   updatePresence();
+}
+
+function attachGame(id, child, gameDir, s) {
+  const since = Date.now();
+  games.set(id, { child, since });
+  const stPath = path.join(gameDir, '.nexia-state.json');
+  try { const st = JSON.parse(fs.readFileSync(stPath, 'utf8')); st.lastPlayed = since; fs.writeFileSync(stPath, JSON.stringify(st, null, 2)); } catch {}
+
+  // เก็บ output ท้าย ๆ ไว้ดูตอนแครช + ส่ง error เข้า log
+  const tailLines = [];
+  const SECRET = /accessToken|access_token|--uuid|Bearer\s/i;
+  let buf = '';
+  const onData = (d) => {
+    buf += d.toString('utf8');
+    const lines = buf.split(/\r?\n/); buf = lines.pop();
+    for (const l of lines) {
+      if (!l.trim() || SECRET.test(l)) continue;
+      tailLines.push(l); if (tailLines.length > 80) tailLines.shift();
+      win?.webContents.send('gameout', { id, line: l });
+      if (/\b(ERROR|FATAL)\b|Exception|Caused by|Mixin apply failed|Missing or unsupported mandatory/i.test(l)) log('[game] ' + l.slice(0, 400), 'error', id);
+    }
+  };
+  child.stdout.on('data', onData); child.stderr.on('data', onData);
+  child.once('close', (code) => {
+    games.delete(id);
+    setTimeout(() => vault.wipe(gameDir).catch(() => {}), 1500); // ลบมอดที่ถอดรหัสไว้
+    const secs = Math.round((Date.now() - since) / 1000);
+    if (code === 0) log(`เกมปิดแล้ว (เล่น ${Math.floor(secs / 60)} นาที)`, 'ok', id);
+    else {
+      const c = game.crashInfo(gameDir, since);
+      log(`✗ เกมปิดตัวผิดปกติ (exit code ${code}) หลังเปิด ${secs} วิ`, 'error', id);
+      if (c.description) log('สาเหตุ: ' + c.description + (c.cause ? ' — ' + c.cause : ''), 'error', id);
+      if (c.report) log('Crash report: ' + c.report, 'warn', id);
+      if (c.hs) log('Java แครช: ' + c.hs, 'warn', id);
+      if (!c.report) tailLines.slice(-25).forEach((l) => log('  ' + l.slice(0, 300), 'warn', id));
+      win?.webContents.send('game:crash', { id, code, description: c.description || '', report: c.report || '' });
+      if (win?.isMinimized()) win.restore();
+    }
+    setPlaying(null);
+  });
+  setPlaying(id);
+  log('✓ เปิด Minecraft แล้ว — Forge โหลดมอดอาจใช้เวลา 1-3 นาที', 'ok', id);
+  if (s.minimizeOnPlay) setTimeout(() => win?.minimize(), 2500);
+}
+
+// เล่น instance Custom: ไม่ต้องดึงจากเซิร์ฟเวอร์ ไม่มี vault — มอดอยู่ใน mods/ ตรง ๆ
+async function playCustom(id, sess, s, ctl, progress, L) {
+  const instance = await custom.get(id);
+  const gameDir = mc.instanceDir(id);
+  L(`${instance.name} (Custom): Minecraft ${instance.mc_version} ${instance.loader} ${instance.loader_version || ''}`);
+  await custom.syncExtras(id).catch(() => {});
+  const { child } = await game.launch({
+    inst: instance, gameDir, auth: sess.mc.mclc(), appVersion: app.getVersion(),
+    ramMb: s.ramOverrides[id] || instance.ram_mb || s.defaultRam || 4096,
+    javaPath: (s.javaOverrides || {})[id] || s.javaPath, extraArgs: s.javaArgs, progress, log: L, signal: ctl.signal,
+  });
+  custom.touch(id);
+  attachGame(id, child, gameDir, s);
 }
 
 ipcMain.handle('instances:play', async (_e, id) => {
@@ -304,6 +368,7 @@ ipcMain.handle('instances:play', async (_e, id) => {
     try { sess = await auth.session(); }
     catch (e) { if (/LOGIN_REQUIRED/.test(e.message)) throw new Error('LOGIN_REQUIRED'); throw e; }
     const acc = { name: sess.name, uuid: sess.uuid };
+    if (mc.isCustom(id)) return await playCustom(id, sess, s, ctl, progress, L);
     progress({ stage: 'fetch', text: 'กำลังดึงข้อมูลจากเซิร์ฟเวอร์...' });
     const { instance, files } = await mc.api(acc, `/instances/${encodeURIComponent(id)}/manifest`);
     L(`${instance.name}: Minecraft ${instance.mc_version} ${instance.loader} ${instance.loader_version || ''} · ${files.length} ไฟล์ · v${instance.version}`);
@@ -330,46 +395,7 @@ ipcMain.handle('instances:play', async (_e, id) => {
         }
       },
     });
-    const since = Date.now();
-    games.set(id, { child, since });
-    const stPath = path.join(gameDir, '.nexia-state.json');
-    try { const st = JSON.parse(fs.readFileSync(stPath, 'utf8')); st.lastPlayed = since; fs.writeFileSync(stPath, JSON.stringify(st, null, 2)); } catch {}
-
-    // เก็บ output ท้าย ๆ ไว้ดูตอนแครช + ส่ง error เข้า log
-    const tailLines = [];
-    const SECRET = /accessToken|access_token|--uuid|Bearer\s/i;
-    let buf = '';
-    const onData = (d) => {
-      buf += d.toString('utf8');
-      const lines = buf.split(/\r?\n/); buf = lines.pop();
-      for (const l of lines) {
-        if (!l.trim() || SECRET.test(l)) continue;
-        tailLines.push(l); if (tailLines.length > 80) tailLines.shift();
-        win?.webContents.send('gameout', { id, line: l });
-        if (/\b(ERROR|FATAL)\b|Exception|Caused by|Mixin apply failed|Missing or unsupported mandatory/i.test(l)) log('[game] ' + l.slice(0, 400), 'error', id);
-      }
-    };
-    child.stdout.on('data', onData); child.stderr.on('data', onData);
-    child.once('close', (code) => {
-      games.delete(id);
-      setTimeout(() => vault.wipe(gameDir).catch(() => {}), 1500); // ลบมอดที่ถอดรหัสไว้
-      const secs = Math.round((Date.now() - since) / 1000);
-      if (code === 0) log(`เกมปิดแล้ว (เล่น ${Math.floor(secs / 60)} นาที)`, 'ok', id);
-      else {
-        const c = game.crashInfo(gameDir, since);
-        log(`✗ เกมปิดตัวผิดปกติ (exit code ${code}) หลังเปิด ${secs} วิ`, 'error', id);
-        if (c.description) log('สาเหตุ: ' + c.description + (c.cause ? ' — ' + c.cause : ''), 'error', id);
-        if (c.report) log('Crash report: ' + c.report, 'warn', id);
-        if (c.hs) log('Java แครช: ' + c.hs, 'warn', id);
-        if (!c.report) tailLines.slice(-25).forEach((l) => log('  ' + l.slice(0, 300), 'warn', id));
-        win?.webContents.send('game:crash', { id, code, description: c.description || '', report: c.report || '' });
-        if (win?.isMinimized()) win.restore();
-      }
-      setPlaying(null);
-    });
-    setPlaying(id);
-    log('✓ เปิด Minecraft แล้ว — Forge โหลดมอดอาจใช้เวลา 1-3 นาที', 'ok', id);
-    if (s.minimizeOnPlay) setTimeout(() => win?.minimize(), 2500);
+    attachGame(id, child, gameDir, s);
   } catch (e) {
     vault.wipe(mc.instanceDir(id)).catch(() => {});
     if (e.cancelled || ctl.signal.aborted) { log('ยกเลิกแล้ว', 'warn', id); throw new Error('CANCELLED'); }
@@ -391,6 +417,15 @@ ipcMain.handle('game:kill', (_e, id) => {
 });
 // ---------- จัดการมอดในเครื่อง ----------
 ipcMain.handle('mods:local', async (_e, id) => {
+  if (mc.isCustom(id)) {
+    const f = await custom.files(id);
+    const info = {};
+    for (const x of f.files) if (/^mods\/[^/]+\.jar$/i.test(x.path)) {
+      const full = path.join(mc.instanceDir(id), x.path + (f.disabled.includes(x.path) ? '.disabled' : ''));
+      try { info[x.path] = vault.modInfo(full); } catch {}
+    }
+    return { info, disabled: f.disabled, running: games.has(id) || busy.has(id) };
+  }
   const st = await mc.localState(id);
   const info = {};
   for (const [p, c] of Object.entries(st.files || {})) if (c.v) info[p] = { ids: c.ids || [], name: c.name || '' };
@@ -413,8 +448,14 @@ ipcMain.handle('extras:versions', (_e, o) => extras.versions({ id: String(o.id),
 ipcMain.handle('extras:state', (_e, id, adminPaths) => extras.state(mc.instanceDir(id), Array.isArray(adminPaths) ? adminPaths.map(String) : []));
 ipcMain.handle('extras:install', async (_e, id, versionId, inst) => {
   const running = games.has(id) || busy.has(id);   // เกมเปิดอยู่: ลงได้แค่ shader / resource pack
-  const st = await mc.localState(id);
-  const haveIds = Object.values(st.files || {}).flatMap((c) => c.ids || []);
+  let haveIds = [];
+  if (mc.isCustom(id)) {   // Custom: ดู id ของมอดที่มีอยู่ใน mods/ กันลงมอดที่ต้องใช้ร่วมซ้ำ
+    const dir = path.join(mc.instanceDir(id), 'mods');
+    for (const n of (await fs.promises.readdir(dir).catch(() => []))) if (/\.jar(\.disabled)?$/i.test(n)) { try { haveIds.push(...(vault.modInfo(path.join(dir, n)).ids || [])); } catch {} }
+  } else {
+    const st = await mc.localState(id);
+    haveIds = Object.values(st.files || {}).flatMap((c) => c.ids || []);
+  }
   const r = await extras.install({ gameDir: mc.instanceDir(id), versionId: String(versionId), inst: instInfo(inst), haveIds, noMods: running, log: (l, lv) => log(l, lv || 'info', id) });
   return r.added;
 });
@@ -425,8 +466,75 @@ ipcMain.handle('extras:openFolder', async (_e, id, kind) => {
   const d = path.join(mc.instanceDir(id), kind === 'shader' ? 'shaderpacks' : 'resourcepacks');
   fs.mkdirSync(d, { recursive: true }); require('electron').shell.openPath(d);
 });
+// ---------- Instance Custom (ผู้เล่นสร้างเอง) ----------
+async function refreshCustom() {
+  const l = await custom.list();
+  const s = getSettings();
+  for (const [k, v] of P.insts) if (v.custom) P.insts.delete(k);
+  for (const i of l) { i.ram = s.ramOverrides[i.id] || i.ram_mb; i.installed = true; i.version = 0; P.insts.set(i.id, i); }
+  return l;
+}
+ipcMain.handle('custom:list', async () => { const l = await refreshCustom(); updatePresence(); return l; });
+ipcMain.handle('custom:create', async (_e, o) => { const m = await custom.create(o || {}); log(`สร้าง instance ${m.name} (Custom)`, 'ok', m.id); await refreshCustom(); return m; });
+ipcMain.handle('custom:update', async (_e, id, o) => { const m = await custom.update(String(id), o || {}); await refreshCustom(); return m; });
+ipcMain.handle('custom:delete', async (_e, id) => {
+  if (games.has(id) || busy.has(id)) throw new Error('ปิดเกมก่อนแล้วค่อยลบ instance');
+  await custom.remove(String(id));
+  const s = readSettings(); const r = { ...(s.ramOverrides || {}) }, j = { ...(s.javaOverrides || {}) }; delete r[id]; delete j[id];
+  writeSettings({ ...s, ramOverrides: r, javaOverrides: j });
+  await refreshCustom(); log('ลบ instance Custom แล้ว', 'warn');
+});
+ipcMain.handle('custom:mcVersions', (_e, snap) => custom.mcVersions(!!snap));
+ipcMain.handle('custom:loaderVersions', (_e, loader, mcv) => custom.loaderVersions(String(loader), String(mcv)));
+ipcMain.handle('custom:addFiles', async (_e, id) => {
+  const r = await dialog.showOpenDialog(win, { title: 'เพิ่มไฟล์มอด / resource pack', properties: ['openFile', 'multiSelections'], filters: [{ name: 'มอด / Resource pack', extensions: ['jar', 'zip'] }] });
+  if (r.canceled || !r.filePaths.length) return 0;
+  return custom.addFiles(String(id), r.filePaths);
+});
+ipcMain.handle('custom:export', async (_e, id, opt) => {
+  const m = await custom.get(String(id));
+  const safe = m.name.replace(/[\\/:*?"<>|]+/g, '_').trim() || 'instance';
+  const r = await dialog.showSaveDialog(win, { title: 'ส่งออก .nxpack', defaultPath: path.join(app.getPath('desktop'), safe + '.nxpack'), filters: [{ name: 'Nexia Pack', extensions: ['nxpack'] }] });
+  if (r.canceled || !r.filePath) return null;
+  const out = await custom.exportPack(m.id, r.filePath, { saves: !!opt?.saves, options: !!opt?.options });
+  log(`ส่งออก ${m.name} → ${path.basename(out.file)} (${(out.size / 1048576).toFixed(1)} MB)`, 'ok', m.id);
+  shell.showItemInFolder(out.file);
+  return out;
+});
+async function importNxpack(file) {
+  const send = (p) => win?.webContents.send('custom:importProgress', p);
+  send({ text: 'กำลังนำเข้า…' });
+  try {
+    const m = await custom.importPack(file, null, (l, lv) => log(l, lv || 'info'), send);
+    await refreshCustom(); log(`นำเข้า ${m.name} แล้ว`, 'ok', m.id);
+    return m;
+  } finally { send({ done: true }); }
+}
+ipcMain.handle('custom:import', async (_e, file) => {
+  if (!file) {
+    const r = await dialog.showOpenDialog(win, { title: 'นำเข้า .nxpack', properties: ['openFile'], filters: [{ name: 'Nexia Pack', extensions: ['nxpack', 'zip'] }] });
+    if (r.canceled || !r.filePaths[0]) return null;
+    file = r.filePaths[0];
+  }
+  else if (!pendingPacks.includes(file)) throw new Error('เปิดไฟล์นี้ไม่ได้');
+  if (!fs.existsSync(file)) throw new Error('ไม่พบไฟล์');
+  pendingPacks = pendingPacks.filter((f) => f !== file);
+  return importNxpack(file);
+});
+// เปิดไฟล์ .nxpack (ดับเบิลคลิก) → ส่งให้หน้าจอถามก่อนนำเข้า
+let pendingPacks = [];
+function offerPacks(argv) {
+  const files = (argv || []).filter((a) => /\.nxpack$/i.test(a) && fs.existsSync(a));
+  if (!files.length) return;
+  pendingPacks.push(...files);
+  const go = () => files.forEach((f) => win?.webContents.send('custom:openPack', f));
+  if (win?.webContents.isLoading()) win.webContents.once('did-finish-load', () => setTimeout(go, 1500)); else go();
+}
+ipcMain.handle('custom:pending', () => pendingPacks.slice());
+
 // ---------- ซ่อมมอด: ตรวจทุกไฟล์มอดกับเซิร์ฟเวอร์ ไฟล์เสีย/หาย → โหลดใหม่ ----------
 ipcMain.handle('mods:repair', async (_e, id) => {
+  if (mc.isCustom(id)) throw new Error('instance Custom ไม่ต้องซ่อม — มอดเป็นไฟล์ในเครื่องคุณเอง');
   if (games.has(id) || busy.has(id)) throw new Error('ปิดเกม/รอโหลดเสร็จก่อนแล้วค่อยซ่อม');
   busy.add(id);
   const send = (p) => win?.webContents.send('repair:progress', { id, ...p });
@@ -514,11 +622,19 @@ ipcMain.handle('shots:folder', async (_e, id) => { fs.mkdirSync(shotDir(id), { r
 ipcMain.handle('shots:show', async (_e, id, name) => { shell.showItemInFolder(path.join(shotDir(id), shotName(name))); });
 
 ipcMain.handle('mods:toggle', async (_e, id, rel, enabled) => {
+  if (mc.isCustom(id)) {
+    if (/^mods\//.test(rel) && (games.has(id) || busy.has(id))) throw new Error('ปิดเกมก่อนแล้วค่อยเปิด/ปิดมอด');
+    return custom.toggle(id, rel, enabled);
+  }
   if (games.has(id) || busy.has(id)) throw new Error('ปิดเกมก่อนแล้วค่อยเปิด/ปิดมอด');
   setDisabled(id, rel, !enabled);
   log(`${enabled ? 'เปิด' : 'ปิด'}ใช้งานมอด ${rel.split('/').pop()}`, 'info', id);
 });
 ipcMain.handle('mods:delete', async (_e, id, rel) => {
+  if (mc.isCustom(id)) {
+    if (/^mods\//.test(rel) && (games.has(id) || busy.has(id))) throw new Error('ปิดเกมก่อนแล้วค่อยลบมอด');
+    await custom.del(id, rel); log(`ลบ ${rel.split('/').pop()}`, 'warn', id); return;
+  }
   if (games.has(id) || busy.has(id)) throw new Error('ปิดเกมก่อนแล้วค่อยลบมอด');
   await mc.removeLocal(id, rel);
   setDisabled(id, rel, true);

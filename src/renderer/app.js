@@ -423,18 +423,13 @@ async function loadLocal(id) {
   } catch {}
 }
 function modIssues() {
+  // เตือนแค่ 2 แบบ: มอดที่ไม่มีในแอดมินพาแนล (ลงเองจากคลังเสริม) และมอดที่แอดมินลบออกไปแล้วแต่ยังค้างในเครื่อง
   if (!S.manifest || !S.local) return [];
-  const off = new Set(S.local.disabled), by = new Map();
-  for (const f of S.manifest.files) {
-    if (!f.path.startsWith('mods/') || off.has(f.path)) continue;
-    for (const mid of S.local.info[f.path]?.ids || []) { if (!by.has(mid)) by.set(mid, []); by.get(mid).push(f.path); }
-  }
-  // มอดเสริมที่ผู้เล่นลงเองก็นับด้วย (ซ้ำกับมอดของแอดมิน = แครชได้)
-  for (const x of S.extras?.list || []) {
-    if (x.kind !== 'mod' || !x.enabled) continue;
-    for (const mid of x.ids || []) { if (!by.has(mid)) by.set(mid, []); by.get(mid).push('extra:' + x.project); }
-  }
-  return [...by].filter(([, l]) => l.length > 1).map(([mid, l]) => ({ type: 'dup', mid, files: l }));
+  const inAdmin = new Set(S.manifest.files.map((f) => f.path));
+  const out = [];
+  for (const x of S.extras?.list || []) if (x.kind === 'mod' && x.enabled) out.push({ type: 'extra', x });
+  for (const p of Object.keys(S.local.info || {})) if (p.startsWith('mods/') && !inAdmin.has(p)) out.push({ type: 'removed', p, name: S.local.info[p].name });
+  return out;
 }
 function renderContent() {
   const list = $('contentList');
@@ -445,17 +440,15 @@ function renderContent() {
   // ปัญหามอด
   const iss = modIssues(), box = $('modIssues');
   box.classList.toggle('hide', !iss.length);
-  box.innerHTML = iss.length ? `<div class="miHead"><svg><use href="#i-alert"/></svg><b>พบปัญหามอด ${iss.length} รายการ</b><span class="muted small">เกมอาจแครช — ปิดอันที่ไม่ใช้ได้เลย</span></div>` + iss.map((x) =>
-    `<div class="miRow"><span class="pill bad">ซ้ำ: ${esc(x.mid)}</span><div class="miFiles">${x.files.map((p) => {
-      if (p.startsWith('extra:')) { const e = (S.extras?.list || []).find((i) => i.project === p.slice(6)); return `<span class="miFile">${esc(e?.title || 'มอดเสริม')} <span class="pill no">เสริม</span><button class="btn sm ghost" data-xoff="${esc(p.slice(6))}" ${locked ? 'disabled' : ''}>ปิด</button></span>`; }
-      return `<span class="miFile">${esc(p.split('/').pop())}<button class="btn sm ghost" data-off="${esc(p)}" ${locked ? 'disabled' : ''}>ปิด</button></span>`;
-    }).join('')}</div></div>`).join('') : '';
+  box.innerHTML = iss.length ? `<div class="miHead"><svg><use href="#i-alert"/></svg><b>มอดที่ไม่ตรงกับแอดมินพาแนล ${iss.length} รายการ</b><span class="muted small">ถ้าเกมแครช ลองปิดตัวที่ลงเองก่อน</span></div>` + iss.map((it) => it.type === 'extra'
+    ? `<div class="miRow"><span class="pill no">ไม่มีในแอดมินพาแนล</span><div class="miFiles"><span class="miFile">${esc(it.x.title)} <span class="muted small">${esc(it.x.number)}</span><button class="btn sm ghost" data-xoff="${esc(it.x.project)}" ${locked ? 'disabled' : ''}>ปิด</button></span></div></div>`
+    : `<div class="miRow"><span class="pill bad">แอดมินลบออกแล้ว</span><div class="miFiles"><span class="miFile">${esc(it.name || it.p.split('/').pop())} <span class="muted small">จะถูกลบเองตอนกดเล่น</span></span></div></div>`).join('') : '';
   const q = $('contentSearch').value.trim().toLowerCase();
   const files = S.manifest.files.filter((f) => (S.kind === 'all' || f.path.startsWith(S.kind)) && (!q || f.path.toLowerCase().includes(q)));
   const nOff = S.manifest.files.filter((f) => off.has(f.path)).length;
   const nX = (S.extras?.list || []).length + (S.extras?.loose || []).length;
   $('contentCount').textContent = `${files.length} ไฟล์` + (nOff ? ` · ปิดไว้ ${nOff}` : '') + (nX ? ` · ไม่มีในแอดมินพาแนล ${nX}` : '');
-  const bad = new Set(iss.flatMap((x) => x.files));
+  const bad = new Set();
   // ของที่ไม่มีในแอดมินพาแนล: ของเสริมจากคลัง + ไฟล์ที่วางเองใน shaderpacks/resourcepacks
   const xKind = { mod: 'mods/', shader: 'shaderpacks/', resourcepack: 'resourcepacks/' };
   const xs = (S.extras?.list || []).filter((x) => (S.kind === 'all' || xKind[x.kind] === S.kind) && (!q || (x.title + ' ' + x.file).toLowerCase().includes(q)));
@@ -463,8 +456,8 @@ function renderContent() {
   const extraRows = xs.map((x) => `<div class="trow mods extra ${x.enabled ? '' : 'off'} ${bad.has('extra:' + x.project) ? 'warn' : ''}"><div class="fico">${x.icon ? `<img src="${esc(x.icon)}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:6px">` : '<svg><use href="#i-box"/></svg>'}</div>
       <div style="min-width:0"><div class="fname">${esc(x.title)} <span class="pill no">ไม่มีในแอดมินพาแนล</span>${x.missing ? ' <span class="pill bad">ไฟล์หาย</span>' : ''}${x.enabled ? '' : ' <span class="pill">ปิดอยู่</span>'}</div><div class="fpath">${esc(x.number)} · ${esc(x.file)}</div></div>
       <span><span class="pill">${x.kind === 'mod' ? 'มอดเสริม' : x.kind === 'shader' ? 'Shader' : 'Resource Pack'}</span></span><span class="fsize">${fmtSize(x.size)}</span>
-      <div class="mctl"><label class="sw" title="${x.enabled ? 'ปิดใช้งาน' : 'เปิดใช้งาน'}"><input type="checkbox" data-xtog="${esc(x.project)}" ${x.enabled ? 'checked' : ''} ${locked ? 'disabled' : ''}><i></i></label>
-      <button class="btn icon ghost sm del" data-xdel="${esc(x.project)}" title="ลบของเสริม" ${locked ? 'disabled' : ''}><svg><use href="#i-trash"/></svg></button></div></div>`).join('')
+      <div class="mctl"><label class="sw" title="${x.enabled ? 'ปิดใช้งาน' : 'เปิดใช้งาน'}"><input type="checkbox" data-xtog="${esc(x.project)}" ${x.enabled ? 'checked' : ''} ${locked && x.kind === 'mod' ? 'disabled' : ''}><i></i></label>
+      <button class="btn icon ghost sm del" data-xdel="${esc(x.project)}" title="ลบของเสริม" ${locked && x.kind === 'mod' ? 'disabled' : ''}><svg><use href="#i-trash"/></svg></button></div></div>`).join('')
     + loose.map((p) => `<div class="trow mods extra"><div class="fico"><svg><use href="#i-file"/></svg></div>
       <div style="min-width:0"><div class="fname">${esc(p.split('/').pop())} <span class="pill no">ไม่มีในแอดมินพาแนล</span></div><div class="fpath">${esc(p)} · วางไว้เอง</div></div>
       <span><span class="pill">${kindOf(p)}</span></span><span class="fsize"></span><span></span></div>`).join('');
@@ -557,7 +550,7 @@ function renderSide() {
   const head = `<h3>${esc(h.title)}</h3><div class="muted small">${esc(h.desc)}</div>`;
   if (!L.vers) { el.innerHTML = head + '<div class="muted small"><span class="spin"></span> กำลังดูรุ่นที่ใช้ได้…</div>'; return; }
   if (L.vers.error) { el.innerHTML = head + `<div class="libWarn">${esc(L.vers.error)}</div>`; return; }
-  const inst = curInst(), locked = S.running.has(S.current) || S.playing === S.current;
+  const inst = curInst(), locked = (S.running.has(S.current) || S.playing === S.current) && (h.kind || L.kind) === 'mod';
   const have = (S.extras?.list || []).find((x) => x.project === h.id);
   el.innerHTML = head
     + (L.vers.compatible ? '' : `<div class="libWarn">ไม่มีรุ่นที่ตรงกับ Minecraft ${esc(inst.mc_version)} ${esc(inst.loader)} — ลงได้แต่เกมอาจแครช</div>`)
@@ -565,7 +558,7 @@ function renderSide() {
     + '<div class="libVers">' + L.vers.list.map((v) => `<label class="libVer ${L.pick === v.id ? 'on' : ''}"><input type="radio" name="libv" value="${esc(v.id)}" ${L.pick === v.id ? 'checked' : ''}>
         <div style="min-width:0"><div class="vn">${esc(v.number)}${v.id === L.vers.recommended ? ' <span class="pill ok">แนะนำ</span>' : ''}${v.type !== 'release' ? ` <span class="pill no">${esc(v.type)}</span>` : ''}</div>
         <div class="vm">${esc(v.games.slice(0, 4).join(', '))}${v.loaders.length ? ' · ' + esc(v.loaders.join(', ')) : ''}</div></div><span class="vm">${fmtSize(v.size)}</span></label>`).join('') + '</div>'
-    + `<button class="btn go" id="libGo" ${!L.pick || L.busy || locked ? 'disabled' : ''}>${L.busy ? '<span class="spin"></span> กำลังลง…' : locked ? 'ปิดเกมก่อนถึงจะลงได้' : have ? 'เปลี่ยนเป็นรุ่นที่เลือก' : 'ลงรุ่นที่เลือก'}</button>`;
+    + `<button class="btn go" id="libGo" ${!L.pick || L.busy || locked ? 'disabled' : ''}>${L.busy ? '<span class="spin"></span> กำลังลง…' : locked ? 'ปิดเกมก่อนถึงจะลงมอดได้' : have ? 'เปลี่ยนเป็นรุ่นที่เลือก' : 'ลงรุ่นที่เลือก'}</button>`;
 }
 async function libInstall() {
   if (!L.pick || L.busy) return;

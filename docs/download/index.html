@@ -302,7 +302,7 @@ footer a:hover{color:var(--text)}
       <div class="stats rv">
         <div class="st"><b data-count="0" id="sDl">—</b><span>ยอดดาวน์โหลด</span></div>
         <div class="st"><b id="sVer">—</b><span>เวอร์ชันล่าสุด</span></div>
-        <div class="st"><b id="sSize">—</b><span>ขนาดตัวติดตั้ง</span></div>
+        <div class="st"><b id="sSize">—</b><span>ขนาดโปรแกรม</span></div>
         <div class="st"><b data-count="1" data-suffix=" คลิก">1 คลิก</b><span>จากเปิดแอปถึงเข้าเกม</span></div>
       </div>
     </div>
@@ -317,7 +317,7 @@ footer a:hover{color:var(--text)}
         <div class="steps" id="steps">
           <div class="rail"><i></i></div>
           <div class="step rv"><div class="n">01</div><div><h4>ดาวน์โหลดตัวติดตั้ง</h4><p>กดปุ่มดาวน์โหลดด้านบน ถ้า Edge เตือน ให้กด <span class="kbd">⋯</span> → <span class="kbd">Keep</span> → <span class="kbd">Keep anyway</span></p></div></div>
-          <div class="step rv"><div class="n">02</div><div><h4>เปิดไฟล์ติดตั้ง</h4><p>ถ้าขึ้นจอฟ้า “Windows protected your PC” ให้กด <span class="kbd">More info</span> → <span class="kbd">Run anyway</span> (ไฟล์ยังไม่ได้เซ็นรับรอง ไม่ใช่ไวรัส) · ตัวติดตั้งจะโหลดไฟล์แอปต่อเองระหว่างติดตั้ง ต้องต่อเน็ตไว้</p></div></div>
+          <div class="step rv"><div class="n">02</div><div><h4>เปิดไฟล์ติดตั้ง</h4><p>ถ้าขึ้นจอฟ้า “Windows protected your PC” ให้กด <span class="kbd">More info</span> → <span class="kbd">Run anyway</span> (ไฟล์ยังไม่ได้เซ็นรับรอง ไม่ใช่ไวรัส) · หน้าติดตั้งจะโหลดแอปพร้อมบอกจำนวน MB ความเร็ว และเวลาที่เหลือ ถ้าเน็ตหลุดจะโหลดต่อจากเดิมให้</p></div></div>
           <div class="step rv"><div class="n">03</div><div><h4>ล็อกอิน Microsoft</h4><p>ใช้บัญชีที่มี Minecraft: Java Edition แจ้งชื่อในเกมให้แอดมินเพิ่มเข้า whitelist</p></div></div>
           <div class="step rv"><div class="n">04</div><div><h4>เลือก instance แล้วกดเล่น</h4><p>ครั้งแรกจะโหลดนานหน่อย (Java + Minecraft + มอด) ครั้งต่อไปเข้าได้เลย</p></div></div>
         </div>
@@ -369,7 +369,8 @@ footer a:hover{color:var(--text)}
 <script>
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-let dlUrl = '/dl/latest';   // เผื่อข้อมูลเวอร์ชันยังไม่มา
+const SETUP = '/dl/Nexia-Launcher-Setup.exe';   // ตัวติดตั้งหน้าตาใหม่ — โหลดตัวเต็มให้พร้อมบอกจำนวนที่โหลด
+let dlUrl = SETUP;
 $('#yr').textContent = new Date().getFullYear();
 
 // ---------- intro ----------
@@ -386,8 +387,7 @@ const thaiDate = (d) => { try { return new Date(d).toLocaleDateString('th-TH', {
 fetch('/api/latest', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : Promise.reject(r.status))).then((d) => {
   if (!d || !d.version) throw 0;
   const v = d.version;
-  if (d.exe) dlUrl = '/dl/' + d.exe;
-  $('#dlMeta').textContent = `v${v}${d.size ? ' · ' + fmtMB(d.size) : ''}${d.date ? ' · ' + thaiDate(d.date) : ''}`;
+  $('#dlMeta').textContent = `v${v}${d.size ? ' · โหลดตอนติดตั้ง ' + fmtMB(d.size) : ''}${d.date ? ' · ' + thaiDate(d.date) : ''}`;
   $$('.dlMeta2').forEach((e) => (e.textContent = `v${v} · Windows · 64-bit`));
   $('#vBadge').textContent = 'v' + v; $('#vText').textContent = d.date ? 'เวอร์ชันล่าสุด ออกเมื่อ ' + thaiDate(d.date) : 'เวอร์ชันล่าสุด';
   $('#sVer').textContent = 'v' + v;
@@ -397,7 +397,7 @@ fetch('/api/latest', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : Promi
 }).catch(() => {
   $('#dlMeta').textContent = 'Windows 10 / 11 · 64-bit';
   $('#vText').textContent = 'Nexia Launcher สำหรับ Windows';
-  $('#sVer').textContent = 'ล่าสุด'; $('#sSize').textContent = '~1 MB'; $('#sDl').textContent = '—'; delete $('#sDl').dataset.count;
+  $('#sVer').textContent = 'ล่าสุด'; $('#sSize').textContent = '—'; $('#sDl').textContent = '—'; delete $('#sDl').dataset.count;
 });
 
 // ---------- download click ----------

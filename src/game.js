@@ -45,7 +45,7 @@ async function getJson(url, cacheFile, log) {
 }
 
 // โหลดหลายไฟล์พร้อมกัน — ไฟล์ที่มีอยู่แล้วและขนาดตรงจะข้าม
-async function fetchAll(label, jobs, progress, log, n = 16) {
+async function fetchAll(label, jobs, progress, log, n = 16, stuckMs = 0) {
   const need = [];
   for (const j of jobs) {
     const s = await size(j.dest);
@@ -62,18 +62,26 @@ async function fetchAll(label, jobs, progress, log, n = 16) {
     progress({ stage: 'download', text: `${label} ${done}/${need.length}`, percent: total ? Math.min(1, bytes / total) : done / need.length });
   };
   const q = [...need];
-  await Promise.all(Array.from({ length: Math.min(n, q.length) }, async () => {
-    while (q.length) {
-      if (SIGNAL?.aborted) return;
-      const j = q.shift();
-      let got = 0;
-      try {
-        await download(j.url, j.dest, {}, { size: j.size, sha1: j.sha1, log, signal: SIGNAL, label: path.basename(j.dest), onBytes: (b) => { bytes += b - got; got = b; tick(); } });
-        done++; tick();
-      } catch (e) { if (e.cancelled) return; bytes -= got; failed.push(j); log('✗ ' + e.message, 'error'); }
-    }
-  }));
+  // ตัวเฝ้า: ถ้าไม่มีข้อมูลเข้ามาเลยนานเกิน stuckMs → หยุดแล้วไปใช้แหล่งอื่น (กันค้างไม่จบ)
+  const stuck = new AbortController();
+  let lastMove = Date.now();
+  const wd = stuckMs ? setInterval(() => { if (Date.now() - lastMove > stuckMs) stuck.abort(); }, 2000) : null;
+  const sig = SIGNAL ? AbortSignal.any([SIGNAL, stuck.signal]) : stuck.signal;
+  try {
+    await Promise.all(Array.from({ length: Math.min(n, q.length) }, async () => {
+      while (q.length) {
+        if (sig.aborted) return;
+        const j = q.shift();
+        let got = 0;
+        try {
+          await download(j.url, j.dest, {}, { size: j.size, sha1: j.sha1, log, signal: sig, label: path.basename(j.dest), retries: stuckMs ? 3 : undefined, onBytes: (b) => { if (b > got) lastMove = Date.now(); bytes += b - got; got = b; tick(); } });
+          done++; lastMove = Date.now(); tick();
+        } catch (e) { if (e.cancelled) return; bytes -= got; failed.push(j); log('✗ ' + e.message, 'error'); }
+      }
+    }));
+  } finally { if (wd) clearInterval(wd); }
   checkCancel();
+  if (stuck.signal.aborted) throw new Error(`${label}: การโหลดค้าง (ไม่มีข้อมูลเข้ามา ${Math.round(stuckMs / 1000)} วิ)`);
   if (failed.length) throw new Error(`${label}: โหลดไม่สำเร็จ ${failed.length} ไฟล์ — กดเล่นอีกครั้งเพื่อโหลดต่อ`);
   return need.length;
 }
@@ -126,7 +134,7 @@ async function ensureJava(component, progress, log) {
     if (!dest.startsWith(path.resolve(base) + path.sep)) continue;
     jobs.push({ url: f.downloads.raw.url, dest, sha1: f.downloads.raw.sha1, size: f.downloads.raw.size });
   }
-  await fetchAll('Java ' + (entry.version?.name || component), jobs, progress, log);
+  await fetchAll('Java ' + (entry.version?.name || component), jobs, progress, log, 8, 60000);
   await fsp.writeFile(mark, entry.manifest.sha1);
   return { javaw, java };
 }
@@ -143,7 +151,7 @@ async function ensureJavaAdoptium(major, progress, log) {
   const zip = path.join(CACHE, `adoptium-${major}-${arch}.zip`);
   progress({ stage: 'java', text: `กำลังโหลด Java ${major} จาก Adoptium...` });
   log('ลองโหลด Java จาก Adoptium (Temurin) แทน Mojang', 'warn');
-  await download(url, zip, {}, { label: `Adoptium JRE ${major}`, log, onBytes: (n) => progress({ stage: 'download', text: `Java ${major} (Adoptium) ${(n / 1048576).toFixed(0)} MB` }) });
+  await download(url, zip, {}, { label: `Adoptium JRE ${major}`, log, signal: SIGNAL, retries: 3, onBytes: (n) => progress({ stage: 'download', text: `Java ${major} (Adoptium) ${(n / 1048576).toFixed(0)} MB` }) });
   progress({ stage: 'java', text: 'กำลังแตกไฟล์ Java...' });
   const z = new AdmZip(zip);
   await fsp.mkdir(base, { recursive: true });
@@ -151,12 +159,15 @@ async function ensureJavaAdoptium(major, progress, log) {
   let root = '';
   for (const e of z.getEntries()) { const m = e.entryName.match(/^([^/]+)\/bin\/javaw\.exe$/i); if (m) { root = m[1] + '/'; break; } }
   if (!root) throw new Error('ไฟล์ Java จาก Adoptium ไม่สมบูรณ์');
-  for (const e of z.getEntries()) {
-    if (e.isDirectory || !e.entryName.startsWith(root)) continue;
+  const ents = z.getEntries().filter((e) => !e.isDirectory && e.entryName.startsWith(root));
+  let k = 0;
+  for (const e of ents) {
+    checkCancel();
     const out = path.resolve(base, e.entryName.slice(root.length));
     if (!out.startsWith(path.resolve(base) + path.sep)) continue;
     await fsp.mkdir(path.dirname(out), { recursive: true });
     await fsp.writeFile(out, e.getData());
+    if (++k % 20 === 0) { progress({ stage: 'java', text: `กำลังแตกไฟล์ Java ${k}/${ents.length}`, percent: k / ents.length }); await new Promise((r) => setImmediate(r)); }
   }
   await fsp.rm(zip, { force: true }).catch(() => {});
   if (!exists(javaw)) throw new Error('แตกไฟล์ Java แล้วไม่พบ javaw.exe');
@@ -180,6 +191,17 @@ async function resolveJava(component, required, progress, log) {
       return { javaw: exe, java: path.join(path.dirname(exe), 'java.exe') };
     }
     log(p.ok ? `⚠ Java ${p.major} ที่เลือกไว้ใช้กับเกมนี้ไม่ได้ (ต้อง Java ${required} ขึ้นไป) — สลับเป็นอัตโนมัติ` : `⚠ Java ที่เลือกไว้เปิดไม่ได้ (${p.error}) — สลับเป็นอัตโนมัติ`, 'warn');
+  }
+  // 0) ยังไม่เคยโหลด Java ของ Nexia + ในเครื่องมี Java เวอร์ชันตรงอยู่แล้ว → ใช้เลย ไม่ต้องรอโหลด
+  const nexiaJ = path.join(RUNTIME, component || 'jre-legacy', 'bin', 'javaw.exe');
+  const adoptJ = path.join(RUNTIME, 'adoptium-' + required, 'bin', 'javaw.exe');
+  if (!exists(nexiaJ) && !exists(adoptJ)) {
+    progress({ stage: 'java', text: `กำลังหา Java ${required} ในเครื่อง...` });
+    const b0 = await javaMod.bestFor(required).catch(() => null);
+    if (b0 && b0.major === required) { log(`ใช้ Java ${b0.version} ที่มีในเครื่องอยู่แล้ว (${b0.src}) — ไม่ต้องโหลด`, 'ok'); verified.add(b0.path); return { javaw: b0.path, java: path.join(path.dirname(b0.path), 'java.exe') }; }
+  } else if (!exists(nexiaJ) && exists(adoptJ)) {
+    const j = { javaw: adoptJ, java: path.join(path.dirname(adoptJ), 'java.exe') };
+    if ((await ok(j.java)).ok) return j;
   }
   // 1) Java ของ Mojang (ลองโหลด + ทดสอบ, พังแล้วโหลดใหม่ 1 ครั้ง)
   let mojangErr = '';

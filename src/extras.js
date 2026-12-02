@@ -87,11 +87,12 @@ async function sha512(file) {
 }
 
 // ติดตั้งรุ่นที่เลือก (+ มอดที่ต้องใช้ร่วม ที่ยังไม่มี)
-async function install({ gameDir, versionId, inst, haveIds = [], log = () => {}, depth = 0 }) {
+async function install({ gameDir, versionId, inst, haveIds = [], noMods = false, log = () => {}, depth = 0 }) {
   const v = await get('/version/' + encodeURIComponent(versionId));
   const p = await get('/project/' + encodeURIComponent(v.project_id));
   const kind = p.project_type;
   if (!KINDS[kind]) throw new Error('ลงได้เฉพาะ มอด / shader / resource pack');
+  if (kind === 'mod' && noMods) throw new Error('ปิดเกมก่อนแล้วค่อยลงมอด (shader / resource pack ลงตอนเปิดเกมได้)');
   const f = v.files.find((x) => x.primary) || v.files[0];
   if (!f) throw new Error('รุ่นนี้ไม่มีไฟล์');
   if (!/^https:\/\/cdn\.modrinth\.com\//.test(f.url)) throw new Error('ลิงก์ไฟล์ไม่ใช่ของ Modrinth');
@@ -128,7 +129,7 @@ async function install({ gameDir, versionId, inst, haveIds = [], log = () => {},
         if (have.has(String(dp.slug).toLowerCase()) || have.has(String(dp.slug).replace(/-/g, '_').toLowerCase())) continue;
         const dv = d.version_id ? { recommended: d.version_id } : await versions({ id: d.project_id, kind: 'mod', inst });
         if (!dv.recommended) { log(`⚠ ${p.title} ต้องใช้ ${dp.title} แต่หารุ่นที่ตรงไม่เจอ`, 'warn'); continue; }
-        const r = await install({ gameDir, versionId: dv.recommended, inst, haveIds, log, depth: depth + 1 });
+        const r = await install({ gameDir, versionId: dv.recommended, inst, haveIds, noMods, log, depth: depth + 1 });
         added.push(...r.added);
       } catch (e) { log(`⚠ ลงมอดที่ต้องใช้ร่วมไม่สำเร็จ: ${e.message}`, 'warn'); }
     }
@@ -142,7 +143,8 @@ async function setEnabled(gameDir, project, on) {
   if (x.kind !== 'mod') {
     // shader/resource pack: ปิด = เปลี่ยนชื่อไฟล์ให้เกมไม่เห็น
     const a = fileOf(gameDir, x), b = a + '.disabled';
-    try { on ? await fsp.rename(b, a) : await fsp.rename(a, b); } catch {}
+    try { on ? await fsp.rename(b, a) : await fsp.rename(a, b); }
+    catch (e) { if (/EBUSY|EPERM|EACCES/.test(e.code)) throw new Error('ไฟล์นี้เกมใช้อยู่ — ปิดใช้งานในเกมก่อน (ตั้งค่า → Shader/Resource Packs) แล้วลองใหม่'); }
   }
   x.enabled = !!on;
   await writeList(gameDir, list);
@@ -150,7 +152,10 @@ async function setEnabled(gameDir, project, on) {
 async function remove(gameDir, project) {
   const list = await readList(gameDir);
   const x = list.find((i) => i.project === project); if (!x) return;
-  for (const f of [fileOf(gameDir, x), fileOf(gameDir, x) + '.disabled']) await fsp.rm(f, { force: true }).catch(() => {});
+  for (const f of [fileOf(gameDir, x), fileOf(gameDir, x) + '.disabled']) {
+    try { await fsp.rm(f, { force: true }); }
+    catch (e) { if (/EBUSY|EPERM|EACCES/.test(e.code)) throw new Error('ไฟล์นี้เกมใช้อยู่ — ปิดใช้งานในเกมก่อนแล้วค่อยลบ'); }
+  }
   await writeList(gameDir, list.filter((i) => i !== x));
 }
 

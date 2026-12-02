@@ -412,14 +412,15 @@ ipcMain.handle('extras:search', (_e, o) => extras.search({ kind: o.kind, query: 
 ipcMain.handle('extras:versions', (_e, o) => extras.versions({ id: String(o.id), kind: o.kind, inst: instInfo(o.inst) }));
 ipcMain.handle('extras:state', (_e, id, adminPaths) => extras.state(mc.instanceDir(id), Array.isArray(adminPaths) ? adminPaths.map(String) : []));
 ipcMain.handle('extras:install', async (_e, id, versionId, inst) => {
-  notBusy(id, 'ลงของเสริม');
+  const running = games.has(id) || busy.has(id);   // เกมเปิดอยู่: ลงได้แค่ shader / resource pack
   const st = await mc.localState(id);
   const haveIds = Object.values(st.files || {}).flatMap((c) => c.ids || []);
-  const r = await extras.install({ gameDir: mc.instanceDir(id), versionId: String(versionId), inst: instInfo(inst), haveIds, log: (l, lv) => log(l, lv || 'info', id) });
+  const r = await extras.install({ gameDir: mc.instanceDir(id), versionId: String(versionId), inst: instInfo(inst), haveIds, noMods: running, log: (l, lv) => log(l, lv || 'info', id) });
   return r.added;
 });
-ipcMain.handle('extras:toggle', async (_e, id, project, on) => { notBusy(id, 'เปิด/ปิด'); await extras.setEnabled(mc.instanceDir(id), String(project), on); });
-ipcMain.handle('extras:remove', async (_e, id, project) => { notBusy(id, 'ลบ'); await extras.remove(mc.instanceDir(id), String(project)); log('ลบของเสริมออกแล้ว', 'warn', id); });
+const notBusyMod = async (id, project, what) => { const x = (await extras.readList(mc.instanceDir(id))).find((i) => i.project === project); if (!x || x.kind === 'mod') notBusy(id, what); };
+ipcMain.handle('extras:toggle', async (_e, id, project, on) => { await notBusyMod(id, String(project), 'เปิด/ปิดมอด'); await extras.setEnabled(mc.instanceDir(id), String(project), on); });
+ipcMain.handle('extras:remove', async (_e, id, project) => { await notBusyMod(id, String(project), 'ลบมอด'); await extras.remove(mc.instanceDir(id), String(project)); log('ลบของเสริมออกแล้ว', 'warn', id); });
 ipcMain.handle('extras:openFolder', async (_e, id, kind) => {
   const d = path.join(mc.instanceDir(id), kind === 'shader' ? 'shaderpacks' : 'resourcepacks');
   fs.mkdirSync(d, { recursive: true }); require('electron').shell.openPath(d);

@@ -128,6 +128,7 @@
         <div class="tabs"><span class="tabInk" id="tabInk"></span>
           <button class="tab on" data-tab="overview">ภาพรวม</button>
           <button class="tab" data-tab="content">เนื้อหา</button>
+          <button class="tab" data-tab="shots">Screenshots</button>
           <button class="tab" data-tab="logs">Log</button>
           <button class="tab" data-tab="isettings">ตั้งค่า</button>
         </div>
@@ -143,11 +144,22 @@
             <div class="search"><svg><use href="#i-search"/></svg><input id="contentSearch" placeholder="ค้นหามอด / ไฟล์..."></div>
             <div class="seg" id="contentKinds"></div>
             <span class="muted small" id="contentCount"></span>
+            <button class="btn sm ghost" id="repairBtn" title="ตรวจไฟล์มอดทุกตัวกับเซิร์ฟเวอร์ ตัวไหนเสียหรือหายจะโหลดใหม่ให้">ซ่อมมอด</button>
             <button class="btn sm" id="libOpen" title="ลงมอด / shader / resource pack เพิ่มจาก Modrinth"><svg><use href="#i-search"/></svg>คลังเสริม</button>
           </div>
           <div class="modIssues hide" id="modIssues"></div>
           <div class="table" id="contentList"></div>
           <p class="muted small note"><svg><use href="#i-lock"/></svg>มอดเก็บแบบเข้ารหัสในเครื่อง · ปิดใช้งานหรือลบมอดได้เฉพาะในเครื่องคุณ · ของเสริมจากคลังเสริมเป็นของคุณเอง ไม่ได้มาจากแอดมิน</p>
+        </div>
+        <div class="tabBody hide" id="t-shots">
+          <div class="shotHead">
+            <span class="muted small" id="shotCount"></span>
+            <span class="muted small" id="shotSelInfo"></span>
+            <button class="btn sm hide" id="shotSaveSel">⬇ บันทึกที่เลือก</button>
+            <button class="btn sm ghost" id="shotFolder" style="margin-left:auto">เปิดโฟลเดอร์</button>
+            <button class="btn sm ghost" id="shotReload">รีเฟรช</button>
+          </div>
+          <div class="shotGrid" id="shotGrid"></div>
         </div>
         <div class="tabBody hide" id="t-logs">
           <div class="logBar">
@@ -254,6 +266,23 @@
       <button class="btn ghost sm on" id="skinRotate">หมุนอัตโนมัติ</button>
       <button class="btn ghost sm on" id="skinWalk">ท่าเดิน</button>
       <button class="btn sm" id="skinChange">เปลี่ยนสกิน ↗</button>
+    </div>
+  </div>
+</div>
+<div class="skinModal hide" id="shotModal" role="dialog" aria-modal="true" aria-label="ดูรูป">
+  <div class="shotBox">
+    <img id="shotBig" alt="">
+    <div class="shotBar">
+      <div style="min-width:0"><b id="shotName"></b><div class="muted small" id="shotMeta"></div></div>
+      <div class="shotActs">
+        <button class="btn sm ghost" id="shotPrev" title="รูปก่อนหน้า (←)">‹</button>
+        <button class="btn sm ghost" id="shotNext" title="รูปถัดไป (→)">›</button>
+        <button class="btn sm primary" id="shotSave">⬇ บันทึก</button>
+        <button class="btn sm ghost" id="shotCopy">คัดลอกรูป</button>
+        <button class="btn sm ghost" id="shotShow">แสดงในโฟลเดอร์</button>
+        <button class="btn sm ghost del" id="shotDel" title="ย้ายไปถังขยะ"><svg><use href="#i-trash"/></svg></button>
+        <button class="btn icon sm" id="shotX" title="ปิด">✕</button>
+      </div>
     </div>
   </div>
 </div>

@@ -523,3 +523,25 @@ body.ready #app:not(.hide){animation:appIn .8s var(--ease) both}
 .copyName{opacity:.55;transition:opacity .2s,transform .2s}
 .copyName:hover{opacity:1}
 .copyName.ok{opacity:1;color:var(--ok);transform:scale(1.1)}
+
+/* ---------- Screenshots ---------- */
+.shotGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px;margin-top:12px}
+.shot{position:relative;border-radius:12px;overflow:hidden;border:1px solid var(--line);background:#0c0c0e;aspect-ratio:16/9;cursor:zoom-in;transition:transform .25s cubic-bezier(.34,1.56,.64,1),border-color .2s}
+.shot:hover{transform:translateY(-3px);border-color:var(--line2)}
+.shot img{width:100%;height:100%;object-fit:cover;display:block}
+.shot .sd{position:absolute;left:0;right:0;bottom:0;padding:18px 10px 7px;font-size:11px;color:#ddd;background:linear-gradient(transparent,rgba(0,0,0,.8));opacity:0;transition:opacity .2s}
+.shot:hover .sd{opacity:1}
+.shot .ck{position:absolute;top:8px;left:8px;width:22px;height:22px;border-radius:7px;border:2px solid rgba(255,255,255,.7);background:rgba(0,0,0,.45);opacity:0;transition:opacity .15s;cursor:pointer;display:grid;place-items:center;font-size:13px;color:#000}
+.shot:hover .ck,.shot.sel .ck,.shotGrid.picking .ck{opacity:1}
+.shot.sel{border-color:#fff;box-shadow:0 0 0 2px #fff}
+.shot.sel .ck{background:#fff;border-color:#fff}
+.shot.sel .ck::after{content:'✓'}
+.shotEmpty{grid-column:1/-1;text-align:center;padding:50px 16px;color:var(--mute);border:1px dashed var(--line2);border-radius:14px}
+.shotBox{position:relative;width:min(1200px,calc(100vw - 40px));max-height:calc(100vh - 50px);display:flex;flex-direction:column;background:var(--card);border:1px solid var(--line2);border-radius:18px;overflow:hidden;transform:scale(.97);transition:transform .3s cubic-bezier(.34,1.56,.64,1)}
+.skinModal.on .shotBox{transform:none}
+.shotBox img{width:100%;min-height:200px;max-height:calc(100vh - 140px);object-fit:contain;background:#000}
+.shotBar{display:flex;align-items:center;gap:12px;padding:12px 14px;flex-wrap:wrap}
+.shotBar b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.shotActs{display:flex;gap:6px;margin-left:auto;flex-wrap:wrap}
+#repairBtn.busy{pointer-events:none;opacity:.8}
+.shotHead{display:flex;align-items:center;gap:8px;flex-wrap:wrap}

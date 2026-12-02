@@ -406,7 +406,8 @@ function setTab(tab) {
   S.tab = tab;
   document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('on', t.dataset.tab === tab));
   moveTabInk();
-  ['overview', 'content', 'logs', 'isettings'].forEach((t) => $('t-' + t).classList.toggle('hide', t !== tab));
+  ['overview', 'content', 'shots', 'logs', 'isettings'].forEach((t) => $('t-' + t).classList.toggle('hide', t !== tab));
+  if (tab === 'shots') loadShots();
   if (tab === 'logs') renderConsole(true);
   if (tab === 'isettings') { renderInstanceRam(); renderInstanceJava(); }
   if (tab === 'content') renderContent();
@@ -571,6 +572,94 @@ async function libInstall() {
   finally { L.busy = false; renderSide(); }
 }
 $('libOpen').onclick = openLib;
+
+// ---------- ซ่อมมอด ----------
+$('repairBtn').onclick = async () => {
+  const id = S.current, b = $('repairBtn'); if (!id || b.classList.contains('busy')) return;
+  if (S.running.has(id) || S.playing === id) return toast('ปิดเกมก่อนแล้วค่อยซ่อมมอด', true);
+  b.classList.add('busy'); b.innerHTML = '<span class="spin"></span> กำลังซ่อม…';
+  try {
+    const r = await nexia.repairMods(id);
+    toast(r.bad ? `ซ่อมแล้ว: โหลดมอดที่เสียใหม่ ${r.bad} ตัว` : `ตรวจครบ ${r.checked} ตัว — มอดปกติดี ไม่มีไฟล์เสีย`);
+    if (r.lostExtras?.length) toast('ของเสริมที่ไฟล์หาย: ' + r.lostExtras.join(', ') + ' — ลงใหม่จากคลังเสริม', true);
+    loadLocal(id);
+  } catch (e) { toast(clean(e), true); }
+  finally { b.classList.remove('busy'); b.textContent = 'ซ่อมมอด'; }
+};
+nexia.onRepair((p) => {
+  if (p.id !== S.current || p.done) return;
+  const b = $('repairBtn'); if (!b.classList.contains('busy')) return;
+  b.innerHTML = `<span class="spin"></span> ${esc(p.text || 'กำลังซ่อม…')}${typeof p.percent === 'number' ? ' · ' + Math.round(p.percent * 100) + '%' : ''}`;
+});
+
+// ---------- Screenshots ----------
+const SH = { list: [], sel: new Set(), open: -1, for: null };
+async function loadShots() {
+  const id = S.current; if (!id) return;
+  if (SH.for !== id) { SH.sel.clear(); SH.for = id; }
+  $('shotGrid').innerHTML = '<div class="shotEmpty"><span class="spin"></span> กำลังโหลดรูป…</div>';
+  try { SH.list = await nexia.shots(id); } catch (e) { SH.list = []; toast(clean(e), true); }
+  if (S.current !== id) return;
+  renderShots();
+}
+function renderShots() {
+  const have = new Set(SH.list.map((x) => x.name));
+  [...SH.sel].forEach((n) => { if (!have.has(n)) SH.sel.delete(n); });
+  $('shotCount').textContent = SH.list.length ? `${SH.list.length} รูป` : '';
+  $('shotSelInfo').textContent = SH.sel.size ? `· เลือก ${SH.sel.size}` : '';
+  $('shotSaveSel').classList.toggle('hide', !SH.sel.size);
+  $('shotGrid').classList.toggle('picking', SH.sel.size > 0);
+  $('shotGrid').innerHTML = SH.list.map((x, i) => `<div class="shot ${SH.sel.has(x.name) ? 'sel' : ''}" data-i="${i}">
+      ${x.thumb ? `<img src="${x.thumb}" alt="" loading="lazy">` : ''}<span class="ck" data-ck="${i}" title="เลือก"></span>
+      <div class="sd">${esc(new Date(x.mtime).toLocaleString('th-TH', { dateStyle: 'medium', timeStyle: 'short' }))}</div></div>`).join('')
+    || '<div class="shotEmpty">ยังไม่มีรูป — กด <b>F2</b> ในเกมเพื่อถ่าย screenshot แล้วรูปจะมาอยู่ตรงนี้</div>';
+}
+async function openShot(i) {
+  const x = SH.list[i]; if (!x) return;
+  SH.open = i;
+  const m = $('shotModal'); m.classList.remove('hide'); requestAnimationFrame(() => m.classList.add('on'));
+  $('shotName').textContent = x.name;
+  $('shotMeta').textContent = `${new Date(x.mtime).toLocaleString('th-TH', { dateStyle: 'medium', timeStyle: 'short' })} · ${fmtSize(x.size)} · ${i + 1}/${SH.list.length}`;
+  $('shotBig').src = x.thumb || '';
+  try { const full = await nexia.shotFull(S.current, x.name); if (SH.open === i) $('shotBig').src = full; } catch (e) { toast(clean(e), true); }
+}
+function closeShot() { const m = $('shotModal'); m.classList.remove('on'); SH.open = -1; setTimeout(() => { m.classList.add('hide'); $('shotBig').removeAttribute('src'); }, 250); }
+$('shotGrid').onclick = (e) => {
+  const ck = e.target.closest('[data-ck]');
+  if (ck) { const n = SH.list[+ck.dataset.ck].name; SH.sel.has(n) ? SH.sel.delete(n) : SH.sel.add(n); return renderShots(); }
+  const it = e.target.closest('[data-i]'); if (!it) return;
+  if (SH.sel.size) { const n = SH.list[+it.dataset.i].name; SH.sel.has(n) ? SH.sel.delete(n) : SH.sel.add(n); return renderShots(); }
+  openShot(+it.dataset.i);
+};
+$('shotReload').onclick = loadShots;
+$('shotFolder').onclick = () => nexia.shotFolder(S.current);
+$('shotSaveSel').onclick = async () => {
+  try { const p = await nexia.shotSave(S.current, [...SH.sel]); if (p) { toast(`บันทึก ${SH.sel.size} รูปแล้ว`); SH.sel.clear(); renderShots(); } } catch (e) { toast(clean(e), true); }
+};
+$('shotSave').onclick = async () => { const x = SH.list[SH.open]; if (!x) return; try { const p = await nexia.shotSave(S.current, x.name); if (p) toast('บันทึกรูปแล้ว'); } catch (e) { toast(clean(e), true); } };
+$('shotCopy').onclick = async () => { const x = SH.list[SH.open]; if (!x) return; try { await nexia.shotCopy(S.current, x.name); toast('คัดลอกรูปแล้ว — วางใน Discord ได้เลย'); } catch (e) { toast(clean(e), true); } };
+$('shotShow').onclick = () => { const x = SH.list[SH.open]; if (x) nexia.shotShow(S.current, x.name); };
+$('shotDel').onclick = async () => {
+  const x = SH.list[SH.open]; if (!x) return;
+  const b = $('shotDel');
+  if (!b.classList.contains('armed')) { b.classList.add('armed'); toast('กดถังขยะอีกครั้งเพื่อลบรูปนี้'); setTimeout(() => b.classList.remove('armed'), 3000); return; }
+  b.classList.remove('armed');
+  try {
+    await nexia.shotDelete(S.current, x.name); toast('ย้ายรูปไปถังขยะแล้ว');
+    const i = SH.open; SH.list.splice(i, 1); renderShots();
+    if (SH.list.length) openShot(Math.min(i, SH.list.length - 1)); else closeShot();
+  } catch (e) { toast(clean(e), true); }
+};
+$('shotPrev').onclick = () => { if (SH.open > 0) openShot(SH.open - 1); };
+$('shotNext').onclick = () => { if (SH.open < SH.list.length - 1) openShot(SH.open + 1); };
+$('shotX').onclick = closeShot;
+$('shotModal').onclick = (e) => { if (e.target.id === 'shotModal') closeShot(); };
+document.addEventListener('keydown', (e) => {
+  if ($('shotModal').classList.contains('hide')) return;
+  if (e.key === 'Escape') closeShot();
+  else if (e.key === 'ArrowLeft') $('shotPrev').click();
+  else if (e.key === 'ArrowRight') $('shotNext').click();
+});
 $('libX').onclick = closeLib;
 $('libModal').onclick = (e) => { if (e.target.id === 'libModal') closeLib(); };
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('libModal').classList.contains('hide')) closeLib(); });
@@ -663,7 +752,7 @@ async function play(id) {
     toast(clean(e), true);
   } finally {
     S.running.delete(id);
-    if (S.current === id) loadLocal(id);
+    if (S.current === id) { loadLocal(id); if (S.tab === 'shots') loadShots(); }
     okStatus();
     renderHome(); renderLibrary();
     if (S.current === id) renderInstanceHead(find(id));

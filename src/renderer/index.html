@@ -28,6 +28,7 @@
   <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15l13-7.5z" fill="currentColor" stroke="none"/></symbol>
   <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
   <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></symbol>
+  <symbol id="i-ver" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 16V8M8.5 11.5 12 8l3.5 3.5"/></symbol>
   <symbol id="i-wrench" viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0 5 5l-9.4 9.4a2.1 2.1 0 0 1-3-3l9.4-9.4a4 4 0 0 0-2-2z"/><path d="M14.7 6.3 17 4l3 3-2.3 2.3"/></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
   <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></symbol>
@@ -81,6 +82,7 @@
     <div id="railCustom"></div>
     <div class="grow"></div>
     <button class="railBtn" data-view="logs" title="Log"><svg><use href="#i-log"/></svg></button>
+    <button class="railBtn" data-view="version" title="Launcher Version"><svg><use href="#i-ver"/></svg><i class="railDot hide" id="railVerDot"></i></button>
     <button class="railBtn" data-view="settings" title="ตั้งค่า"><svg><use href="#i-gear"/></svg></button>
     <img class="head" id="railHead" alt="" title="">
   </nav>
@@ -232,6 +234,33 @@
           <button class="btn ghost sm" id="allLogCopy"><svg><use href="#i-copy"/></svg>คัดลอก</button></div>
         </div>
         <pre class="console tall" id="allConsole"></pre>
+      </section>
+
+      <!-- Launcher Version -->
+      <section class="view hide" id="v-version">
+        <div class="pageHead"><div><div class="eyebrow caps">ABOUT</div><h1>Launcher Version</h1></div>
+          <div class="row"><button class="btn ghost sm" id="vCheck"><svg><use href="#i-refresh"/></svg>เช็กอัปเดต</button></div>
+        </div>
+        <div class="verHero card">
+          <img src="logo.png" alt="" class="verLogo">
+          <div class="verCols">
+            <div class="verBox"><div class="cardLabel">เวอร์ชันที่ใช้อยู่</div><div class="verNum" id="vCur">—</div></div>
+            <div class="verArrow" id="vArrow">→</div>
+            <div class="verBox"><div class="cardLabel">เวอร์ชันล่าสุด</div><div class="verNum" id="vLatest">—</div><div class="muted small" id="vDate"></div></div>
+          </div>
+          <div class="verStatus" id="vStatus"><span class="pill" id="vPill">กำลังเช็ก...</span><span class="muted small" id="vMsg"></span></div>
+          <div class="upProg hide" id="vProg"><div class="upBar"><i id="vBar"></i></div><div class="upStat"><span id="vPct">0%</span><span id="vSpeed"></span></div></div>
+          <div class="row verActs"><button class="btn primary hide" id="vGo"><svg><use href="#i-ver"/></svg><span id="vGoTxt">อัปเดต</span></button></div>
+        </div>
+        <div class="card">
+          <div class="cardLabel">เรื่องควรรู้</div>
+          <ul class="verNotes muted small">
+            <li>Nexia เช็กอัปเดตเองตอนเปิดและทุก 30 นาที ถ้ามีเวอร์ชันใหม่จะถามกลางจอ</li>
+            <li>อัปเดตได้เฉพาะเวอร์ชันที่ใหม่กว่าเท่านั้น <b>อัปย้อนกลับเวอร์ชันเก่าไม่ได้</b></li>
+            <li>ตอนติดตั้งลอนเชอร์จะปิดแล้วเปิดใหม่เอง ถ้ากำลังเล่นเกมอยู่ต้องปิดเกมก่อน</li>
+            <li>ถ้าอัปเดตในลอนเชอร์ไม่ได้ โหลดตัวติดตั้งล่าสุดจาก <a href="#" id="vSite">nexiateam.site/launcher</a> มาลงทับได้เลย</li>
+          </ul>
+        </div>
       </section>
 
       <!-- Settings -->

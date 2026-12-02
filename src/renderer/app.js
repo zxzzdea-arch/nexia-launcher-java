@@ -74,8 +74,8 @@ function iconEl(inst, cls = 'instIcon') {
 }
 
 // ---------- navigation ----------
-const VIEWS = ['home', 'library', 'custom', 'instance', 'logs', 'settings'];
-const CRUMB = { home: 'หน้าหลัก', library: 'Instance เซิร์ฟเวอร์', custom: 'Instance ของฉัน', logs: 'Log', settings: 'ตั้งค่า' };
+const VIEWS = ['home', 'library', 'custom', 'instance', 'logs', 'version', 'settings'];
+const CRUMB = { home: 'หน้าหลัก', library: 'Instance เซิร์ฟเวอร์', custom: 'Instance ของฉัน', logs: 'Log', version: 'Launcher Version', settings: 'ตั้งค่า' };
 function go(view, id) {
   if (view !== 'instance') { nexia.gameLogStop(); S.current = null; }
   VIEWS.forEach((v) => $('v-' + v).classList.toggle('hide', v !== view));
@@ -84,6 +84,7 @@ function go(view, id) {
   nexia.presence(view, view === 'instance' ? id : null);
   if (view === 'logs') renderAllLog();
   if (view === 'settings') renderSettings();
+  if (view === 'version') checkVersion();
   if (view === 'custom') loadCustom();
   renderRail();
   $('views').scrollTop = 0;
@@ -1095,6 +1096,7 @@ nexia.onGameRunning((id) => {
 const UP = { st: null, later: false };
 function renderUpdate(u) {
   UP.st = u;
+  renderVersion();
   const show = ['available', 'downloading', 'ready', 'error'].includes(u.state);
   $('upChip').classList.toggle('hide', !show);
   if (!show) return;
@@ -1127,6 +1129,48 @@ $('upGo').onclick = async () => {
 $('upLater').onclick = () => { UP.later = true; closeUpdate(); toast('อัปเดตไว้ทีหลังได้ — กดป้าย "อัปเดตใหม่" มุมล่างขวาเมื่อพร้อม'); };
 $('upChip').onclick = () => { UP.later = false; openUpdate(); };
 $('upModal').onclick = (e) => { if (e.target.id === 'upModal' && UP.st?.state !== 'downloading') $('upLater').click(); };
+// ---------- หน้า Launcher Version ----------
+const VER = { info: null, busy: false };
+const fmtDate = (d) => { try { return new Date(d).toLocaleDateString(LOCALE, { day: 'numeric', month: 'short', year: 'numeric' }); } catch { return ''; } };
+function renderVersion() {
+  const i = VER.info, u = UP.st || {};
+  const cur = i?.current || u.current || '';
+  $('vCur').textContent = cur ? 'v' + cur : '—';
+  const latest = i?.latest || u.version || '';
+  $('vLatest').textContent = latest ? 'v' + latest : '—';
+  $('vDate').textContent = i?.date ? 'ออกเมื่อ ' + fmtDate(i.date) : '';
+  const hasNew = ['available', 'downloading', 'ready', 'error'].includes(u.state) && !!u.version;
+  const dl = u.state === 'downloading' || u.state === 'ready';
+  $('railVerDot').classList.toggle('hide', !hasNew);
+  $('vArrow').classList.toggle('on', hasNew || !!i?.newer);
+  $('vProg').classList.toggle('hide', !dl);
+  if (dl) { const p = Math.round(u.percent || 0); $('vBar').style.width = p + '%'; $('vPct').textContent = p + '%'; $('vSpeed').textContent = u.bps ? (u.bps / 1048576).toFixed(1) + ' MB/s' : ''; }
+  const pill = $('vPill'), msg = $('vMsg'), go = $('vGo');
+  let cls = '', txt = '', m = '', btn = '';
+  if (VER.busy) { txt = 'กำลังเช็ก...'; }
+  else if (i && !i.packaged) { txt = 'รุ่นทดสอบ'; m = 'ตัวนี้ไม่ได้ติดตั้งผ่านตัวติดตั้ง จึงอัปเดตในลอนเชอร์ไม่ได้'; }
+  else if (u.state === 'downloading') { cls = 'w'; txt = 'กำลังโหลด'; m = 'อย่าเพิ่งปิดลอนเชอร์'; }
+  else if (u.state === 'ready') { cls = 'w'; txt = 'พร้อมติดตั้ง'; m = S.playing ? 'ปิดเกมก่อนแล้วกดติดตั้ง' : 'กำลังติดตั้ง แล้วเปิดใหม่ให้เอง…'; btn = 'ติดตั้งเลย'; }
+  else if (u.state === 'error' && hasNew) { cls = 'no'; txt = 'อัปเดตไม่สำเร็จ'; m = u.error || ''; btn = 'ลองอัปเดตอีกครั้ง'; }
+  else if (hasNew) { cls = 'w'; txt = 'มีเวอร์ชันใหม่'; m = 'อัปเดตจาก v' + cur + ' เป็น v' + u.version; btn = 'อัปเดตเป็น v' + u.version; }
+  else if (i?.newer) { cls = 'no'; txt = 'มีเวอร์ชันใหม่'; m = 'กำลังเตรียมไฟล์อัปเดต ลองกดเช็กอีกครั้งในอีกสักครู่'; }
+  else if (i?.error && !i.latest) { cls = 'no'; txt = 'เช็กไม่ได้'; m = i.error; }
+  else if (i) { cls = 'ok'; txt = 'เป็นเวอร์ชันล่าสุดแล้ว'; m = latest && cur !== latest ? '' : 'ไม่มีอะไรต้องอัปเดต'; }
+  pill.className = 'pill ' + cls; pill.textContent = txt; msg.textContent = m;
+  go.classList.toggle('hide', !btn); $('vGoTxt').textContent = btn;
+  $('vCheck').disabled = VER.busy || dl;
+}
+async function checkVersion() {
+  if (VER.busy) return;
+  VER.busy = true; renderVersion();
+  try { VER.info = await nexia.checkUpdate(); if (!UP.st && VER.info?.state) UP.st = VER.info.state; }
+  catch (e) { VER.info = { ...(VER.info || {}), error: clean(e) }; }
+  finally { VER.busy = false; renderVersion(); }
+}
+$('vCheck').onclick = checkVersion;
+$('vGo').onclick = () => { UP.later = false; $('upGo').click(); };
+$('vSite').onclick = (e) => { e.preventDefault(); nexia.openUrl('https://nexiateam.site/launcher/'); };
+
 nexia.onUpdater(renderUpdate);
 nexia.updaterState?.().then((u) => { if (u) renderUpdate(u); }).catch(() => {});
 

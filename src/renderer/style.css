@@ -600,3 +600,21 @@ html[data-tone="warm"]{--bg:#0f0c0a;--bg2:#141009;--card:#19140f;--card2:#201a14
 .upActs .btn{min-width:130px;justify-content:center}
 .upChip{border:1px solid var(--white);background:none;color:var(--white);border-radius:99px;font:inherit;font-size:11px;padding:1px 10px;cursor:pointer;margin-right:10px;animation:upPulse 2s infinite}
 @keyframes upPulse{50%{opacity:.55}}
+
+/* ---- Launcher Version ---- */
+.verHero{position:relative;text-align:center;padding:30px 24px 24px;overflow:hidden}
+.verHero::before{content:"";position:absolute;inset:-40% 20% auto;height:220px;background:radial-gradient(closest-side,rgba(var(--accent-rgb,255,255,255),.12),transparent);pointer-events:none}
+.verLogo{width:64px;height:64px;object-fit:contain;margin-bottom:12px;position:relative}
+.verCols{display:flex;align-items:stretch;justify-content:center;gap:22px;position:relative}
+.verBox{min-width:170px;padding:14px 18px;border:1px solid var(--line);border-radius:14px;background:var(--bg2)}
+.verBox .cardLabel{margin-bottom:4px}
+.verNum{font-family:var(--mono);font-size:28px;font-weight:700;letter-spacing:-.01em}
+.verArrow{align-self:center;font-size:22px;color:var(--mute);opacity:.35;transition:.3s}
+.verArrow.on{opacity:1;color:var(--white);transform:translateX(2px)}
+.verStatus{display:flex;align-items:center;justify-content:center;gap:10px;margin-top:16px;flex-wrap:wrap}
+.verHero .upProg{max-width:420px;margin:14px auto 4px}
+.verActs{justify-content:center;margin-top:14px}
+.verNotes{margin:0;padding-left:18px;line-height:1.9}
+.verNotes a{color:var(--white)}
+.railBtn{position:relative}
+.railDot{position:absolute;top:7px;right:7px;width:8px;height:8px;border-radius:50%;background:var(--white);box-shadow:0 0 0 2px var(--bg)}

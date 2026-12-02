@@ -521,6 +521,36 @@ async function admin(req, env, url, p) {
       return json({ ok: true, path, size: data.byteLength });
     }
 
+    // GET /api/admin/instances/:id/file?path=..  → โหลดไฟล์ออกมา (แอดมินเท่านั้น)
+    if (id && p[2] === 'file' && m === 'GET') {
+      const path = cleanPath(url.searchParams.get('path'));
+      if (!path) return err('path ไม่ถูกต้อง');
+      const row = await env.DB.prepare('SELECT 1 FROM files WHERE instance_id = ? AND path = ?').bind(id, path).first();
+      if (!row) return err('ไม่พบไฟล์', 404);
+      const obj = await env.FILES.get(`${id}/${path}`);
+      if (!obj) return err('ไม่พบไฟล์ในที่เก็บ', 404);
+      const name = path.split('/').pop();
+      return new Response(obj.body, { headers: {
+        'Content-Type': 'application/octet-stream',
+        'Content-Length': String(obj.size),
+        'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(name)}`,
+        'Cache-Control': 'no-store',
+      } });
+    }
+
+    // POST /api/admin/instances/:id/files/delete  { paths: [...] }  → ลบหลายไฟล์ทีเดียว
+    if (id && p[2] === 'files' && p[3] === 'delete' && m === 'POST') {
+      const body = await req.json().catch(() => ({}));
+      const paths = [...new Set((Array.isArray(body.paths) ? body.paths : []).map(cleanPath).filter(Boolean))];
+      if (!paths.length) return err('ไม่ได้เลือกไฟล์');
+      if (paths.length > 2000) return err('เลือกได้ไม่เกิน 2000 ไฟล์ต่อครั้ง');
+      for (let i = 0; i < paths.length; i += 500) await env.FILES.delete(paths.slice(i, i + 500).map((x) => `${id}/${x}`));
+      const stmts = paths.map((x) => env.DB.prepare('DELETE FROM files WHERE instance_id = ? AND path = ?').bind(id, x));
+      stmts.push(env.DB.prepare('UPDATE instances SET version = version + 1, updated_at = ? WHERE id = ?').bind(now, id));
+      for (let i = 0; i < stmts.length; i += 100) await env.DB.batch(stmts.slice(i, i + 100));
+      return json({ ok: true, deleted: paths.length });
+    }
+
     if (id && p[2] === 'file' && m === 'DELETE') {
       const path = cleanPath(url.searchParams.get('path'));
       if (!path) return err('path ไม่ถูกต้อง');

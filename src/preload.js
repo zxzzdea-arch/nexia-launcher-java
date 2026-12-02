@@ -21,6 +21,8 @@ contextBridge.exposeInMainWorld('nexia', {
   toggleMod: (id, rel, on) => ipcRenderer.invoke('mods:toggle', id, rel, on),
   deleteMod: (id, rel) => ipcRenderer.invoke('mods:delete', id, rel),
   exSearch: (o) => ipcRenderer.invoke('extras:search', o),
+  watchContent: (id) => ipcRenderer.invoke('content:watch', id),
+  onContentChanged: on('content:changed'),
   exVersions: (o) => ipcRenderer.invoke('extras:versions', o),
   exState: (id, admin) => ipcRenderer.invoke('extras:state', id, admin),
   exInstall: (id, ver, inst) => ipcRenderer.invoke('extras:install', id, ver, inst),

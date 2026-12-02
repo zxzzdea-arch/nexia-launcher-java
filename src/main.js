@@ -252,6 +252,21 @@ ipcMain.handle('instances:clear', async (_e, id) => {
   writeSettings({ ...s, disabledMods: d });
   log('ล้าง instance แล้ว — กดเล่นเพื่อโหลดใหม่ทั้งหมด', 'warn', id);
 });
+// เฝ้าโฟลเดอร์ของเสริม: ไฟล์หาย / ลากไฟล์มาวางเอง → แท็บมอดรีโหลดเอง
+let cWatch = null;
+ipcMain.handle('content:watch', (_e, id) => {
+  if (cWatch) { cWatch(); cWatch = null; }
+  if (!id || (!mc.isCustom(id) && !/^[a-z0-9][a-z0-9-]{0,40}$/.test(String(id)))) return false;
+  const dir = mc.instanceDir(id);
+  // instance เซิร์ฟเวอร์: mods อยู่ในห้องนิรภัย (ไฟล์ใน mods/ โผล่แค่ตอนเล่น) เลยเฝ้าแค่ resource/shader
+  const subs = mc.isCustom(id) ? ['mods', 'resourcepacks', 'shaderpacks'] : ['resourcepacks', 'shaderpacks'];
+  const ws = []; let t = null;
+  const fire = () => { clearTimeout(t); t = setTimeout(() => { if (!win?.isDestroyed()) win?.webContents.send('content:changed', id); }, 700); };
+  for (const sub of subs) { try { const w = fs.watch(path.join(dir, sub), fire); w.on('error', () => {}); ws.push(w); } catch {} }
+  try { const w = fs.watch(dir, (_ev, f) => { if (f && subs.includes(String(f))) fire(); }); w.on('error', () => {}); ws.push(w); } catch {}
+  cWatch = () => { clearTimeout(t); for (const w of ws) { try { w.close(); } catch {} } };
+  return ws.length > 0;
+});
 ipcMain.handle('open:path', (_e, p) => {
   if (p !== 'data' && !mc.isCustom(p) && !/^[a-z0-9][a-z0-9-]{0,40}$/.test(String(p || ''))) throw new Error('path ไม่ถูกต้อง');
   const target = p === 'data' ? path.join(process.env.APPDATA || os.homedir(), '.nexia') : mc.instanceDir(p);

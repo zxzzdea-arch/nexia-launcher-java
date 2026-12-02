@@ -70,6 +70,16 @@
   input.note:hover{border-color:var(--line)}
   input.note:focus{border-color:#555;background:#0d0d0f}
   input.note.saved{border-color:var(--ok)}
+  .wlTabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
+  .wlTab{display:inline-flex;align-items:center;gap:8px;padding:6px 14px 6px 6px;border-radius:12px;border:1px solid var(--line);background:#111114;color:var(--mute);cursor:pointer;font:inherit;font-size:13px;transition:all .18s}
+  .wlTab:hover{color:var(--text);border-color:#3a3a40}
+  .wlTab.on{background:#fff;color:#000;border-color:#fff}
+  .wlTab img,.wlTab .ph{width:26px;height:26px;border-radius:7px;object-fit:cover;background:#222;display:grid;place-items:center;font-weight:700;font-size:12px;color:#fff}
+  .wlTab .n{font-size:11px;opacity:.7}
+  .wlTab.all{padding-left:14px}
+  .wlHead{display:flex;align-items:center;gap:14px;margin-bottom:6px}
+  .wlHead img,.wlHead .ph{width:48px;height:48px;border-radius:12px;object-fit:cover;background:#222;display:grid;place-items:center;font-weight:700;font-size:20px}
+  .wlOpen{border:1px solid #3b3b20;background:#1b1a10;color:#e8d27a;border-radius:10px;padding:10px 12px;margin:10px 0;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 </style>
 </head>
 <body>
@@ -101,6 +111,25 @@
 
   <!-- Whitelist -->
   <section id="tab-players">
+    <div class="wlTabs" id="wlTabs"></div>
+    <!-- whitelist ราย instance -->
+    <div id="wlInst" class="hide">
+      <div class="card">
+        <div class="wlHead" id="wlHead"></div>
+        <div class="wlOpen hide" id="wlOpen"><span>instance นี้เปิดให้ <b>ทุกคนใน whitelist</b> อยู่ — รายชื่อด้านล่างจะยังไม่มีผล</span><button class="btn ghost" id="wlClose" style="margin-left:auto">เปลี่ยนเป็นเฉพาะคนในรายชื่อ</button></div>
+        <div class="flex" style="margin-top:10px">
+          <input id="wlName" placeholder="ชื่อ Minecraft เช่น Notch" style="max-width:280px">
+          <input id="wlNote" placeholder="โน้ต (ไม่ใส่ก็ได้)" style="max-width:260px" maxlength="200">
+          <button class="btn" id="wlAdd">+ เพิ่มเข้า instance นี้</button>
+        </div>
+        <p class="muted" style="margin-top:8px">ชื่อที่ยังไม่เคยอยู่ใน whitelist จะถูกเพิ่มให้อัตโนมัติ · ผู้เล่นกดรีเฟรชในลอนเชอร์ก็เห็น instance ทันที</p>
+      </div>
+      <div class="card">
+        <div class="flex"><h2 style="margin:0">รายชื่อ <span class="muted" id="wlCount"></span></h2><input id="wlSearch" placeholder="ค้นหาชื่อ / โน้ต..." style="max-width:240px;margin-left:auto"></div>
+        <table style="margin-top:10px"><thead><tr><th>ผู้เล่น</th><th style="width:30%">โน้ต</th><th>เพิ่มเมื่อ</th><th></th></tr></thead><tbody id="wlRows"></tbody></table>
+      </div>
+    </div>
+    <div id="wlAll">
     <div class="card">
       <h2>เพิ่มผู้เล่นเข้า whitelist</h2>
       <div class="flex">
@@ -116,6 +145,7 @@
       <h2>ผู้เล่นทั้งหมด <span class="muted" id="playerCount"></span></h2>
       <div class="flex" style="margin-bottom:10px"><input id="playerSearch" placeholder="ค้นหาชื่อ / โน้ต..." style="max-width:280px"></div>
       <table><thead><tr><th>ผู้เล่น</th><th style="width:24%">โน้ต</th><th>เข้าได้ (กดเพื่อเปิด/ปิดสิทธิ์)</th><th>เพิ่มเมื่อ</th><th></th></tr></thead><tbody id="playerRows"></tbody></table>
+    </div>
     </div>
   </section>
 
@@ -307,6 +337,7 @@ async function loadInstances(){
   renderInstRows(); renderPlayers(); renderNewInsts();
 }
 function renderInstRows(){
+  if ($('wlTabs')) setTimeout(renderWl);
   $('instRows').innerHTML = instances.map(i => `<tr>
     <td><div class="flex" style="gap:0">${i.icon_url ? `<img class="thumb" src="${esc(i.icon_url)}">` : '<span class="thumb" style="display:inline-block"></span>'}<div><b>${esc(i.name)}</b><br><span class="muted">${esc(i.id)}</span></div></div></td>
     <td>${esc(i.mc_version)} <span class="tag">${esc(i.loader)} ${esc(i.loader_version)}</span></td>
@@ -466,7 +497,69 @@ $('doUpload').onclick = guard(async () => {
   }
 });
 
-async function loadAll(){ await loadPlayers(); await loadInstances(); }
+// ---------- whitelist แยกราย instance ----------
+let wlSel = store.get('nx_wl') || '';
+function renderWl(){
+  if (wlSel && wlSel !== '*' && !instances.some(i => i.id === wlSel)) wlSel = '';
+  if (!wlSel) wlSel = instances[0]?.id || '*';
+  $('wlTabs').innerHTML = instances.map(i => `<button class="wlTab ${wlSel === i.id ? 'on' : ''}" data-wl="${esc(i.id)}">${instIco(i)}<span>${esc(i.name)}<div class="n">${i.all_players ? 'ทุกคน' : (i.players || []).length + ' คน'}</div></span></button>`).join('')
+    + `<button class="wlTab all ${wlSel === '*' ? 'on' : ''}" data-wl="*">ผู้เล่นทั้งหมด<span class="n">&nbsp;(${players.length})</span></button>`;
+  $('wlAll').classList.toggle('hide', wlSel !== '*');
+  $('wlInst').classList.toggle('hide', wlSel === '*');
+  if (wlSel === '*') return;
+  const i = instances.find(x => x.id === wlSel);
+  $('wlHead').innerHTML = `${instIco(i)}<div><h2 style="margin:0">Whitelist · ${esc(i.name)}</h2><div class="muted">${esc(i.mc_version)} ${esc(i.loader)} · ${esc(i.id)}</div></div>`;
+  $('wlOpen').classList.toggle('hide', !i.all_players);
+  const set = new Set(i.players || []);
+  const q = ($('wlSearch').value || '').trim().toLowerCase();
+  const list = players.filter(p => set.has(p.id) && (!q || p.name.toLowerCase().includes(q) || (p.note || '').toLowerCase().includes(q)));
+  $('wlCount').textContent = `(${set.size})`;
+  $('wlRows').innerHTML = list.map(p => `<tr>
+    <td><div class="flex"><img src="https://mc-heads.net/avatar/${encodeURIComponent(p.uuid || p.name)}/28" width="28" height="28" style="border-radius:6px;image-rendering:pixelated">
+      <div><b>${esc(p.name)}</b><div class="muted" style="font-size:11px">${p.uuid ? esc(p.uuid) : 'ยังไม่ยืนยันกับ Mojang'}</div></div></div></td>
+    <td><input class="note" data-note="${p.id}" value="${esc(p.note || '')}" placeholder="+ เพิ่มโน้ต" maxlength="200"></td>
+    <td title="${esc(dateTh(p.created_at))}">${esc(since(p.created_at))}</td>
+    <td style="text-align:right"><button class="btn ghost" data-wlrm="${p.id}">เอาออกจาก instance นี้</button></td></tr>`).join('')
+    || `<tr><td colspan="4" class="muted">${q ? 'ไม่พบผู้เล่น' : 'ยังไม่มีใครใน instance นี้ — เพิ่มชื่อด้านบนได้เลย'}</td></tr>`;
+}
+$('wlTabs').onclick = (e) => { const b = e.target.closest('[data-wl]'); if (!b) return; wlSel = b.dataset.wl; store.set('nx_wl', wlSel); renderWl(); };
+$('wlSearch').oninput = renderWl;
+$('wlName').onkeydown = (e) => { if (e.key === 'Enter') $('wlAdd').click(); };
+$('wlAdd').onclick = guard(async () => {
+  const name = $('wlName').value.trim(); if (!name) return;
+  const b = $('wlAdd'); b.disabled = true;
+  try {
+    let p = players.find(x => x.name.toLowerCase() === name.toLowerCase()), made = false;
+    if (!p) { p = await api('/players', { method: 'POST', json: { name, note: $('wlNote').value.trim() } }); made = true; }
+    const i = instances.find(x => x.id === wlSel);
+    if ((i.players || []).includes(p.id)) { toast(p.name + ' อยู่ใน instance นี้แล้ว'); return; }
+    await setAccess(wlSel, p.id, true);
+    $('wlName').value = ''; $('wlNote').value = '';
+    await loadPlayers(); renderInstRows(); renderWl();
+    toast(`เพิ่ม ${p.name} เข้า ${i.name} แล้ว` + (made && !p.verified ? ' (ยังเช็กกับ Mojang ไม่ได้)' : ''));
+  } finally { b.disabled = false; }
+});
+$('wlRows').onclick = guard(async (e) => {
+  const b = e.target.closest('[data-wlrm]'); if (!b) return;
+  const pid = Number(b.dataset.wlrm), p = players.find(x => x.id === pid), i = instances.find(x => x.id === wlSel);
+  if (!confirm(`เอา ${p?.name} ออกจาก ${i?.name}? (ยังอยู่ใน whitelist ของ instance อื่น)`)) return;
+  await setAccess(wlSel, pid, false); renderInstRows(); renderWl(); renderPlayers(); toast(`เอา ${p?.name} ออกจาก ${i?.name} แล้ว`);
+});
+$('wlRows').addEventListener('change', guard(async (e) => {
+  const inp = e.target.closest('input[data-note]'); if (!inp) return;
+  const r = await api('/players/' + inp.dataset.note, { method: 'PUT', json: { note: inp.value } });
+  const p = players.find(x => x.id === Number(inp.dataset.note)); if (p) p.note = r.note;
+  inp.classList.add('saved'); setTimeout(() => inp.classList.remove('saved'), 900); toast('บันทึกโน้ตแล้ว');
+}));
+$('wlClose').onclick = guard(async () => {
+  const i = instances.find(x => x.id === wlSel); if (!i) return;
+  if (!confirm(`ปิดโหมด "ทุกคน" ของ ${i.name}? หลังจากนี้จะเข้าได้เฉพาะคนในรายชื่อ`)) return;
+  i.all_players = false;
+  await api('/instances/' + i.id, { method: 'PUT', json: instBody(i, i.players || []) });
+  renderInstRows(); renderWl(); toast('เปลี่ยนเป็นเฉพาะคนในรายชื่อแล้ว');
+});
+
+async function loadAll(){ await loadPlayers(); await loadInstances(); renderWl(); }
 if (cfg.url && cfg.token) guard(loadAll)(); else showTab('settings');
 
 // รูปที่โหลดไม่ได้ → ซ่อน (แทน onerror ในตัว HTML ที่ CSP บล็อก)

@@ -70,6 +70,10 @@
   input.note:hover{border-color:var(--line)}
   input.note:focus{border-color:#555;background:#0d0d0f}
   input.note.saved{border-color:var(--ok)}
+  .fbar{margin-top:14px;gap:8px;flex-wrap:wrap}
+  .fbar #fileSel{margin-left:auto}
+  #fileRows input[type=checkbox],#fileAll{width:16px;height:16px;accent-color:#fff;cursor:pointer}
+  #fileRows tr.sel{background:rgba(255,255,255,.04)}
   .wlTabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
   .wlTab{display:inline-flex;align-items:center;gap:8px;padding:6px 14px 6px 6px;border-radius:12px;border:1px solid var(--line);background:#111114;color:var(--mute);cursor:pointer;font:inherit;font-size:13px;transition:all .18s}
   .wlTab:hover{color:var(--text);border-color:#3a3a40}
@@ -203,7 +207,14 @@
       <div class="flex" style="margin-top:12px"><button class="btn" id="doUpload">อัปโหลด</button><span class="muted" id="upState"></span></div>
       <div class="bar"><i id="upBar"></i></div>
       <p class="muted">ไฟล์ใน <code>mods/</code> ของผู้เล่นที่ไม่มีในลิสต์นี้จะถูกลบตอนอัปเดต (กันใส่มอดเอง) ไฟล์ละไม่เกิน 100MB</p>
-      <table style="margin-top:6px"><thead><tr><th>ไฟล์</th><th>ขนาด</th><th></th></tr></thead><tbody id="fileRows"></tbody></table>
+      <div class="flex fbar">
+        <input id="fileSearch" placeholder="ค้นหาไฟล์..." style="max-width:240px">
+        <select id="fileDir" style="max-width:180px"><option value="">ทุกโฟลเดอร์</option></select>
+        <span class="muted" id="fileSel"></span>
+        <button class="btn ghost" id="fileDl" disabled>⬇ โหลดที่เลือก</button>
+        <button class="btn bad" id="fileDel" disabled>ลบที่เลือก</button>
+      </div>
+      <table style="margin-top:6px"><thead><tr><th style="width:34px"><input type="checkbox" id="fileAll" title="เลือกทั้งหมด (ที่แสดงอยู่)"></th><th>ไฟล์</th><th>ขนาด</th><th></th></tr></thead><tbody id="fileRows"></tbody></table>
     </div>
   </section>
 </main>
@@ -420,7 +431,7 @@ $('mediaBox').addEventListener('click', guard(async (e) => {
 
 // ---------- files ----------
 async function openFiles(id){
-  fileInst = id; $('fileInstName').textContent = instances.find(i => i.id === id)?.name || id;
+  fileInst = id; fileSel = new Set(); $('fileSearch').value = ''; $('fileDir').value = ''; $('fileInstName').textContent = instances.find(i => i.id === id)?.name || id;
   $('filePanel').classList.remove('hide'); await loadFiles(); $('filePanel').scrollIntoView({behavior:'smooth'});
 }
 // ชื่อหลักของมอด (ตัดเลขเวอร์ชัน/loader ออก) เช่น letsdo-bakery-forge-1.1.15.jar → letsdo-bakery
@@ -432,22 +443,80 @@ function modKey(p){
 }
 const isModJar = (p) => /^mods\/[^/]+\.jar$/i.test(p);
 let currentFiles = [];
+let fileSel = new Set();
 async function loadFiles(){
-  const files = currentFiles = await api('/instances/'+fileInst+'/files');
-  const cnt = {}; files.filter(f => isModJar(f.path)).forEach(f => { const k = modKey(f.path); cnt[k] = (cnt[k]||0) + 1; });
-  const dups = Object.values(cnt).filter(n => n > 1).length;
-  $('fileRows').innerHTML = (dups ? `<tr class="dupRow"><td colspan="3" style="color:var(--bad)">⚠ พบมอดที่น่าจะซ้ำกัน ${dups} ชุด (คนละเวอร์ชัน) — ลบเวอร์ชันเก่าออก ไม่งั้นเกมแครช</td></tr>` : '') + (files.map(f => {
-    const dup = isModJar(f.path) && cnt[modKey(f.path)] > 1;
-    return `<tr class="${dup?'dupRow':''}"><td><code>${esc(f.path)}</code>${dup?'<span class="dup">ซ้ำ?</span>':''}</td><td>${size(f.size)}</td>
-    <td style="text-align:right"><button class="btn bad" data-delfile="${esc(f.path)}">ลบ</button></td></tr>`;
-  }).join('') || '<tr><td colspan="3" class="muted">ยังไม่มีไฟล์</td></tr>');
+  currentFiles = await api('/instances/'+fileInst+'/files');
+  const have = new Set(currentFiles.map(f => f.path));
+  fileSel = new Set([...fileSel].filter(p => have.has(p)));
+  const dirs = [...new Set(currentFiles.map(f => f.path.includes('/') ? f.path.split('/')[0] : '(root)'))].sort();
+  const cur = $('fileDir').value;
+  $('fileDir').innerHTML = '<option value="">ทุกโฟลเดอร์</option>' + dirs.map(d => `<option ${d===cur?'selected':''}>${esc(d)}</option>`).join('');
+  renderFiles();
 }
+function shownFiles(){
+  const q = ($('fileSearch').value || '').trim().toLowerCase(), d = $('fileDir').value;
+  return currentFiles.filter(f => (!q || f.path.toLowerCase().includes(q)) && (!d || (d === '(root)' ? !f.path.includes('/') : f.path.startsWith(d + '/'))));
+}
+function renderFiles(){
+  const files = shownFiles();
+  const cnt = {}; currentFiles.filter(f => isModJar(f.path)).forEach(f => { const k = modKey(f.path); cnt[k] = (cnt[k]||0) + 1; });
+  const dups = Object.values(cnt).filter(n => n > 1).length;
+  $('fileRows').innerHTML = (dups ? `<tr class="dupRow"><td colspan="4" style="color:var(--bad)">⚠ พบมอดที่น่าจะซ้ำกัน ${dups} ชุด (คนละเวอร์ชัน) — ลบเวอร์ชันเก่าออก ไม่งั้นเกมแครช</td></tr>` : '') + (files.map(f => {
+    const dup = isModJar(f.path) && cnt[modKey(f.path)] > 1, on = fileSel.has(f.path);
+    return `<tr class="${dup?'dupRow':''} ${on?'sel':''}"><td><input type="checkbox" data-fsel="${esc(f.path)}" ${on?'checked':''}></td><td><code>${esc(f.path)}</code>${dup?'<span class="dup">ซ้ำ?</span>':''}</td><td>${size(f.size)}</td>
+    <td style="text-align:right;white-space:nowrap"><button class="btn ghost" data-dlfile="${esc(f.path)}" title="โหลดไฟล์นี้">⬇</button> <button class="btn bad" data-delfile="${esc(f.path)}">ลบ</button></td></tr>`;
+  }).join('') || `<tr><td colspan="4" class="muted">${currentFiles.length ? 'ไม่พบไฟล์ที่ค้นหา' : 'ยังไม่มีไฟล์'}</td></tr>`);
+  const n = fileSel.size, bytes = currentFiles.filter(f => fileSel.has(f.path)).reduce((a, f) => a + f.size, 0);
+  $('fileSel').textContent = n ? `เลือก ${n} ไฟล์ · ${size(bytes)}` : `${currentFiles.length} ไฟล์`;
+  $('fileDel').disabled = $('fileDl').disabled = !n;
+  $('fileDel').textContent = n ? `ลบที่เลือก (${n})` : 'ลบที่เลือก';
+  const all = $('fileAll'); all.checked = files.length > 0 && files.every(f => fileSel.has(f.path)); all.indeterminate = !all.checked && files.some(f => fileSel.has(f.path));
+}
+async function downloadFile(path){
+  const res = await fetch(cfg.url.replace(/\/+$/,'') + '/api/admin/instances/' + fileInst + '/file?path=' + encodeURIComponent(path), { headers: { Authorization: 'Bearer ' + cfg.token } });
+  if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error((d.error || 'HTTP ' + res.status) + ' · ' + path); }
+  const url = URL.createObjectURL(await res.blob());
+  const a = Object.assign(document.createElement('a'), { href: url, download: path.split('/').pop() });
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
+$('fileSearch').oninput = renderFiles;
+$('fileDir').onchange = renderFiles;
+$('fileAll').onchange = () => { const on = $('fileAll').checked; for (const f of shownFiles()) on ? fileSel.add(f.path) : fileSel.delete(f.path); renderFiles(); };
+let lastTick = null;
+$('fileRows').addEventListener('click', (e) => {
+  const c = e.target.closest('input[data-fsel]'); if (!c) return;
+  const list = shownFiles().map(f => f.path), p = c.dataset.fsel;
+  // Shift+คลิก = เลือกต่อกันเป็นช่วง
+  if (e.shiftKey && lastTick && list.includes(lastTick)) { const [a, b] = [list.indexOf(lastTick), list.indexOf(p)].sort((x, y) => x - y); for (const x of list.slice(a, b + 1)) c.checked ? fileSel.add(x) : fileSel.delete(x); }
+  else c.checked ? fileSel.add(p) : fileSel.delete(p);
+  lastTick = p; renderFiles();
+});
 $('closeFiles').onclick = () => $('filePanel').classList.add('hide');
-$('fileRows').onclick = guard(async (e) => {
+$('fileRows').addEventListener('click', guard(async (e) => {
+  const dl = e.target.closest('button[data-dlfile]');
+  if (dl) { dl.disabled = true; try { await downloadFile(dl.dataset.dlfile); } finally { dl.disabled = false; } return; }
   const b = e.target.closest('button[data-delfile]'); if (!b) return;
   if (!confirm('ลบ ' + b.dataset.delfile + ' ?')) return;
   await api('/instances/'+fileInst+'/file?path='+encodeURIComponent(b.dataset.delfile), {method:'DELETE'});
+  fileSel.delete(b.dataset.delfile);
   await loadFiles(); await loadInstances();
+}));
+$('fileDel').onclick = guard(async () => {
+  const paths = [...fileSel]; if (!paths.length) return;
+  if (!confirm(`ลบ ${paths.length} ไฟล์ที่เลือก? ลบแล้วกู้คืนไม่ได้\n\n` + paths.slice(0, 15).join('\n') + (paths.length > 15 ? `\n…และอีก ${paths.length - 15} ไฟล์` : ''))) return;
+  const b = $('fileDel'); b.disabled = true; b.textContent = 'กำลังลบ…';
+  try {
+    const r = await api('/instances/'+fileInst+'/files/delete', { method: 'POST', json: { paths } });
+    fileSel = new Set(); toast(`ลบแล้ว ${r.deleted} ไฟล์`);
+  } finally { await loadFiles(); await loadInstances(); }
+});
+$('fileDl').onclick = guard(async () => {
+  const paths = [...fileSel]; if (!paths.length) return;
+  const b = $('fileDl'); b.disabled = true;
+  try {
+    for (let i = 0; i < paths.length; i++) { b.textContent = `กำลังโหลด ${i + 1}/${paths.length}…`; await downloadFile(paths[i]); await new Promise(r => setTimeout(r, 350)); }
+    toast(`โหลดแล้ว ${paths.length} ไฟล์`);
+  } finally { b.textContent = '⬇ โหลดที่เลือก'; renderFiles(); }
 });
 async function sha1(buf){ return [...new Uint8Array(await crypto.subtle.digest('SHA-1', buf))].map(b => b.toString(16).padStart(2,'0')).join(''); }
 $('doUpload').onclick = guard(async () => {

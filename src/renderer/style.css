@@ -618,3 +618,6 @@ html[data-tone="warm"]{--bg:#0f0c0a;--bg2:#141009;--card:#19140f;--card2:#201a14
 .verNotes a{color:var(--white)}
 .railBtn{position:relative}
 .railDot{position:absolute;top:7px;right:7px;width:8px;height:8px;border-radius:50%;background:var(--white);box-shadow:0 0 0 2px var(--bg)}
+
+.libMore{display:flex;align-items:center;justify-content:center;gap:10px;padding:14px 10px 10px;font-size:12.5px}
+#contentReload.busy svg{animation:rspin .8s linear infinite}

@@ -2,6 +2,12 @@
 (function () {
   if (window.NX_LANG !== 'en') { window.t = (s) => s; return; }
   const D = {
+    'สุดรายการแล้ว': 'End of list',
+    'รีโหลดรายการ (มอดที่หาย / ลงใหม่)': 'Reload list (missing / newly added mods)',
+    'รีโหลดรายการแล้ว': 'List reloaded',
+    'กำลังโหลดเพิ่ม…': 'Loading more…',
+    'โหลดเพิ่ม': 'Load more',
+    'ลองอีกครั้ง': 'Try again',
     'เวอร์ชันที่ใช้อยู่': 'Current version',
     'เวอร์ชันล่าสุด': 'Latest version',
     'เช็กอัปเดต': 'Check for updates',
@@ -540,7 +546,6 @@
     '(instance นี้': '(this instance is',
     'จาก': 'from',
     'ใน': 'in',
-    'รายการ': 'items',
     'แครช': 'crashed',
     'เกม': 'Game',
     'ตัด': 'Cut',

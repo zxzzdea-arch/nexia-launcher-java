@@ -77,7 +77,7 @@ function iconEl(inst, cls = 'instIcon') {
 const VIEWS = ['home', 'library', 'custom', 'instance', 'logs', 'version', 'settings'];
 const CRUMB = { home: 'หน้าหลัก', library: 'Instance เซิร์ฟเวอร์', custom: 'Instance ของฉัน', logs: 'Log', version: 'Launcher Version', settings: 'ตั้งค่า' };
 function go(view, id) {
-  if (view !== 'instance') { nexia.gameLogStop(); S.current = null; }
+  if (view !== 'instance') { nexia.gameLogStop(); nexia.watchContent?.(null).catch(() => {}); S.current = null; }
   VIEWS.forEach((v) => $('v-' + v).classList.toggle('hide', v !== view));
   document.querySelectorAll('.railBtn').forEach((b) => b.classList.toggle('on', b.dataset.view === view || (view === 'instance' && b.dataset.view === (isC(id) ? 'custom' : 'library'))));
   if (view === 'instance') openInstance(id); else $('crumb').textContent = CRUMB[view];
@@ -350,6 +350,7 @@ async function openInstance(id) {
   renderInstanceHead(i);
   setTab(S.tab);
   nexia.gameLogStart(id);
+  nexia.watchContent?.(id).catch(() => {});
   S.local = null; S.extras = null; loadLocal(id);
   try { const m = await nexia.manifest(id); if (S.current === id) { S.manifest = m; renderContent(); renderInfo(i); loadLocal(id); } } catch (e) { toast(clean(e), true); }
 }
@@ -533,9 +534,23 @@ $('t-content').addEventListener('click', (e) => {
   modAction(() => nexia.deleteMod(S.current, rel), 'ลบ ' + rel.split('/').pop() + (isC(S.current) ? ' แล้ว' : ' แล้ว (เปิดใช้งานอีกครั้ง = โหลดกลับมา)'));
 });
 $('contentSearch').oninput = renderContent;
+// รีโหลดแท็บมอด: กดเอง หรือไฟล์ในโฟลเดอร์เปลี่ยน (ลบ/ลากมาวาง) → รีโหลดเอง
+let reloadingContent = false;
+async function reloadContent(silent) {
+  const id = S.current; if (!id || reloadingContent) return;
+  reloadingContent = true; const b = $('contentReload'); b.classList.add('busy'); b.disabled = true;
+  try {
+    if (isC(id) || !S.manifest) { const m = await nexia.manifest(id); if (S.current === id) S.manifest = m; }
+    await loadLocal(id);
+    if (S.current === id) { renderInfo(find(id)); if (!silent) toast('รีโหลดรายการแล้ว'); }
+  } catch (e) { if (!silent) toast(clean(e), true); }
+  finally { reloadingContent = false; setTimeout(() => { b.classList.remove('busy'); b.disabled = false; }, 400); }
+}
+$('contentReload').onclick = () => reloadContent(false);
+nexia.onContentChanged?.((id) => { if (id === S.current) reloadContent(true); });
 
 // ---------- คลังของเสริม (Modrinth) ----------
-const L = { kind: 'mod', q: '', hits: [], sel: null, vers: null, pick: null, busy: false, seq: 0 };
+const L = { kind: 'mod', q: '', hits: [], total: 0, more: false, sel: null, vers: null, pick: null, busy: false, seq: 0 };
 const fmtNum = (n) => n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'K' : String(n);
 const curInst = () => { const i = find(S.current) || {}; return { mc_version: i.mc_version, loader: i.loader }; };
 function openLib() {
@@ -551,17 +566,43 @@ async function libSearch() {
   const seq = ++L.seq;
   $('libList').innerHTML = '<div class="libEmpty muted small"><span class="spin"></span> กำลังค้นหา…</div>';
   try {
-    const r = await nexia.exSearch({ kind: L.kind, query: L.q, inst: curInst() });
+    const r = await nexia.exSearch({ kind: L.kind, query: L.q, inst: curInst(), offset: 0 });
     if (seq !== L.seq) return;
-    L.hits = r.hits; renderHits();
+    L.hits = r.hits; L.total = r.total || r.hits.length; L.more = false; renderHits();
+    $('libList').scrollTop = 0;
   } catch (e) { if (seq === L.seq) $('libList').innerHTML = `<div class="libEmpty" style="color:var(--bad)">${esc(clean(e))}</div>`; }
 }
+// เลื่อนถึงท้ายรายการ → โหลดหน้าถัดไปจาก Modrinth (ครั้งละ 20)
+async function libMore() {
+  if (L.more || L.hits.length >= L.total || !L.hits.length) return;
+  L.more = true; renderMoreRow();
+  const seq = L.seq, kind = L.kind, q = L.q;
+  try {
+    const r = await nexia.exSearch({ kind, query: q, inst: curInst(), offset: L.hits.length });
+    if (seq !== L.seq || kind !== L.kind || q !== L.q) return;
+    const seen = new Set(L.hits.map((h) => h.id));
+    const add = r.hits.filter((h) => !seen.has(h.id));
+    L.hits = L.hits.concat(add); L.total = r.total || L.total;
+    if (!r.hits.length) L.total = L.hits.length;
+    L.more = false;
+    const keep = $('libList').scrollTop; renderHits(); $('libList').scrollTop = keep;
+  } catch (e) { L.more = false; renderMoreRow(clean(e)); return; }
+  if ($('libList').scrollHeight <= $('libList').clientHeight + 40) libMore();
+}
+function moreRowHtml(err) {
+  if (!L.hits.length) return '';
+  if (err) return `<div class="libMore" id="libMoreRow"><span style="color:var(--bad)">${esc(err)}</span> <button class="btn sm ghost" data-more>ลองอีกครั้ง</button></div>`;
+  if (L.more) return '<div class="libMore" id="libMoreRow"><span class="spin"></span> กำลังโหลดเพิ่ม…</div>';
+  if (L.hits.length < L.total) return `<div class="libMore" id="libMoreRow"><button class="btn sm ghost" data-more>โหลดเพิ่ม</button><span class="muted small">${L.hits.length} / ${fmtNum(L.total)}</span></div>`;
+  return `<div class="libMore muted small" id="libMoreRow">สุดรายการแล้ว · ${L.hits.length}</div>`;
+}
+function renderMoreRow(err) { const r = $('libMoreRow'); if (r) r.outerHTML = moreRowHtml(err); }
 function renderHits() {
   const have = new Set((S.extras?.list || []).map((x) => x.project));
   $('libList').innerHTML = L.hits.map((h) => `<div class="libItem ${L.sel?.id === h.id ? 'on' : ''}" data-pid="${esc(h.id)}">
       ${h.icon ? `<img src="${esc(h.icon)}" alt="" loading="lazy">` : '<div class="ph"></div>'}
       <div style="min-width:0"><div class="t">${esc(h.title)}</div><div class="d">${esc(h.desc)}</div></div>
-      <div class="n">${have.has(h.id) ? '<span class="pill ok">ลงแล้ว</span><br>' : ''}↓ ${fmtNum(h.downloads)}</div></div>`).join('')
+      <div class="n">${have.has(h.id) ? '<span class="pill ok">ลงแล้ว</span><br>' : ''}↓ ${fmtNum(h.downloads)}</div></div>`).join('') + moreRowHtml()
     || '<div class="libEmpty muted small">ไม่เจอที่ใช้กับ instance นี้ได้ — ลองคำอื่น หรือวางลิงก์ Modrinth</div>';
 }
 async function pickProject(id) {
@@ -699,7 +740,8 @@ $('libKinds').onclick = (e) => {
 };
 let libT = null;
 $('libQ').oninput = () => { clearTimeout(libT); libT = setTimeout(() => { L.q = $('libQ').value.trim(); L.sel = null; renderSide(); libSearch(); }, 350); };
-$('libList').onclick = (e) => { const it = e.target.closest('[data-pid]'); if (it) pickProject(it.dataset.pid); };
+$('libList').onclick = (e) => { if (e.target.closest('[data-more]')) return libMore(); const it = e.target.closest('[data-pid]'); if (it) pickProject(it.dataset.pid); };
+$('libList').addEventListener('scroll', () => { const l = $('libList'); if (l.scrollTop + l.clientHeight >= l.scrollHeight - 220) libMore(); }, { passive: true });
 $('libSide').addEventListener('change', (e) => { if (e.target.name === 'libv') { L.pick = e.target.value; renderSide(); } });
 $('libSide').addEventListener('click', (e) => { if (e.target.closest('#libGo')) libInstall(); });
 $('contentKinds').onclick = (e) => { const b = e.target.closest('[data-kind]'); if (b) { S.kind = b.dataset.kind; renderContent(); } };

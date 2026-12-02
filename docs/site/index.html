@@ -272,7 +272,10 @@ a.mi:hover img{transform:scale(1.05)}
 .win:hover{transform:none}
 .win img{width:100%;height:auto}
 .win::after{content:"";position:absolute;inset:0;background:radial-gradient(500px circle at var(--x,50%) var(--y,0%),#ffffff14,transparent 60%);pointer-events:none;mix-blend-mode:screen}
-@media (max-width:900px){.lx{grid-template-columns:1fr}.win{transform:none}}
+.lx.rev{grid-template-columns:1.15fr 1fr;background:radial-gradient(ellipse at 0% 0%,#ffffff12,transparent 55%),var(--card)}
+.lx.rev .stage{order:-1}.lx.rev .win{transform:rotateY(10deg) rotateX(6deg)}.lx.rev .win:hover{transform:none}
+.free{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;font-weight:700;letter-spacing:.12em;color:#000;background:#fff;border-radius:99px;padding:3px 10px;margin-left:10px;vertical-align:middle}
+@media (max-width:900px){.lx,.lx.rev{grid-template-columns:1fr}.lx.rev .stage{order:0}.win,.lx.rev .win{transform:none}}
 
 /* big download button */
 .dl{position:relative;display:inline-flex;align-items:center;gap:14px;padding:16px 28px 16px 18px;border-radius:16px;background:#fff;color:#000;font-weight:600;font-size:16.5px;overflow:hidden;isolation:isolate;cursor:pointer;border:0;transition:transform .35s var(--spring),box-shadow .35s;box-shadow:0 0 0 1px #fff,0 20px 60px -15px #ffffff70;text-align:left}
@@ -653,7 +656,7 @@ header.top{view-transition-name:hdr}
   <!-- GIVEAWAY -->
   <section class="page" id="p-giveaway">
     <div class="wrap">
-      <div class="page-head"><div class="eyebrow rv">Giveaway</div><h1 class="h-page rv">Giveaway</h1><p class="lead rv">ของแจก กิจกรรม และตัวเปิดเกมสำหรับคอมมูนิตี้</p></div>
+      <div class="page-head"><div class="eyebrow rv">Giveaway</div><h1 class="h-page rv">Giveaway</h1><p class="lead rv">ของแจก กิจกรรม ตัวเปิดเกม และเครื่องมือฟรีสำหรับคอมมูนิตี้</p></div>
       <div class="lx glow rv" id="gw-launcher">
         <div>
           <div class="eyebrow">ดาวน์โหลด · ฟรี</div>
@@ -667,6 +670,18 @@ header.top{view-transition-name:hdr}
           <p class="tiny muted" style="margin-top:16px">ดาวน์โหลดแล้ว <b data-ldl style="color:#fff">—</b> ครั้ง</p>
         </div>
         <div class="stage"><div class="win" data-glowimg><img src="/launcher/img/home.webp" alt="หน้าจอ Nexia Launcher" width="1280" height="780" loading="lazy"></div></div>
+      </div>
+      <div class="lx rev glow rv" id="gw-nexiaui" style="margin-top:28px">
+        <div class="stage"><div class="win" data-glowimg><img src="/img/nexiaui.webp" alt="หน้าจอ Nexia UI Custom" width="1280" height="598" loading="lazy"></div></div>
+        <div>
+          <div class="eyebrow">เครื่องมือบนเว็บ · ฟรี</div>
+          <h2 class="h-sec">Nexia UI Custom<span class="free">FREE</span></h2>
+          <p class="lead">สร้างหน้าเมนูหลัก (Main Menu) ของ Minecraft ในแบบของคุณเองบนเว็บ ลากวางได้เลย ไม่ต้องเขียนโค้ด แล้วได้ออกมาเป็นไฟล์มอด .jar พร้อมใช้</p>
+          <ul><li>มีเทมเพลตให้เริ่ม หรือเริ่มจากจอเปล่า ใส่ข้อความ รูป ปุ่ม และรูปทรงได้อิสระ</li><li>ใส่ชื่อมอด ปกมอด และเพลงเมนู (.ogg) ของเซิร์ฟเวอร์คุณเอง</li><li>กด Build อัตโนมัติ ได้ไฟล์ .jar ทันที หรือโหลดซอร์ส .zip ไปแก้ต่อ</li></ul>
+          <div class="dl-acts">
+            <a class="dl" href="https://nexiaui.nexiateam.site/" target="_blank" rel="noopener"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M9 7h8v8"/></svg></span><span class="t">เปิด Nexia UI Custom<small>ใช้ฟรีบนเว็บ · nexiaui.nexiateam.site</small></span></a>
+          </div>
+        </div>
       </div>
       <div class="sec" style="margin-top:80px">
         <div class="sec-head"><div><div class="eyebrow rv">Events</div><h2 class="h-sec rv">ของแจกและกิจกรรม</h2></div></div>

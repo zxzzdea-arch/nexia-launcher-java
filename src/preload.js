@@ -60,6 +60,7 @@ contextBridge.exposeInMainWorld('nexia', {
   installUpdate: () => ipcRenderer.invoke('updater:install'),
   downloadUpdate: () => ipcRenderer.invoke('updater:download'),
   updaterState: () => ipcRenderer.invoke('updater:state'),
+  checkUpdate: () => ipcRenderer.invoke('updater:check'),
   onProgress: on('progress'),
   onLog: on('log'),
   onGameLog: on('gamelog'),

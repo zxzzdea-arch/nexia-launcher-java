@@ -147,6 +147,9 @@ app.whenReady().then(() => {
 let upd = { state: 'idle', current: app.getVersion() };
 const sendUpd = (u) => { upd = { ...upd, ...u }; win?.webContents.send('updater', upd); };
 ipcMain.handle('updater:state', () => upd);
+// เทียบเวอร์ชัน a > b ? (1.10.0 > 1.9.9) — ไม่สนส่วน -beta
+const verNum = (v) => String(v || '').replace(/^v/, '').split('-')[0].split('.').map((x) => parseInt(x, 10) || 0);
+function newer(a, b) { const x = verNum(a), y = verNum(b); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; }
 let updater = null;
 function setupUpdater() {
   if (!app.isPackaged) return;
@@ -154,8 +157,9 @@ function setupUpdater() {
     const { autoUpdater } = require('electron-updater');
     updater = autoUpdater;
     autoUpdater.autoDownload = false;            // ให้ผู้เล่นเลือกก่อน
+    autoUpdater.allowDowngrade = false;          // ห้ามอัปย้อนเวอร์ชัน
     autoUpdater.autoInstallOnAppQuit = true;
-    autoUpdater.on('update-available', (i) => { log('พบเวอร์ชันใหม่ ' + i.version); sendUpd({ state: 'available', version: i.version, error: '' }); });
+    autoUpdater.on('update-available', (i) => { if (!newer(i.version, app.getVersion())) return; log('พบเวอร์ชันใหม่ ' + i.version); sendUpd({ state: 'available', version: i.version, error: '' }); });
     autoUpdater.on('update-not-available', () => { if (upd.state === 'checking') sendUpd({ state: 'idle' }); });
     autoUpdater.on('download-progress', (p) => sendUpd({ state: 'downloading', percent: p.percent, bps: p.bytesPerSecond, transferred: p.transferred, total: p.total }));
     autoUpdater.on('update-downloaded', () => {
@@ -168,8 +172,23 @@ function setupUpdater() {
     setInterval(check, 30 * 60 * 1000);
   } catch {}
 }
+// หน้า Launcher Version: ดูเวอร์ชันที่ใช้ + ล่าสุดบนเซิร์ฟเวอร์ แล้วสั่งเช็กอัปเดตใหม่
+ipcMain.handle('updater:check', async () => {
+  const current = app.getVersion();
+  let latest = null, date = null, error = '';
+  try {
+    const r = await fetch(require('./config').API_URL.replace(/\/+$/, '') + '/api/latest?t=' + Date.now(), { signal: AbortSignal.timeout(15000) });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const j = await r.json(); latest = j.version || null; date = j.date || null;
+  } catch (e) { error = 'เช็กเวอร์ชันล่าสุดไม่ได้: ' + e.message; }
+  if (updater && !['downloading', 'ready'].includes(upd.state)) {
+    try { await updater.checkForUpdates(); } catch (e) { if (!error) error = e.message; }
+  }
+  return { current, latest, date, newer: !!latest && newer(latest, current), packaged: app.isPackaged, error, state: upd };
+});
 ipcMain.handle('updater:download', async () => {
   if (!updater) throw new Error('อัปเดตได้เฉพาะตัวที่ติดตั้งแล้ว');
+  if (!upd.version || !newer(upd.version, app.getVersion())) throw new Error('ใช้เวอร์ชันล่าสุดอยู่แล้ว — อัปย้อนเวอร์ชันไม่ได้');
   sendUpd({ state: 'downloading', percent: 0, installNow: true, error: '' });
   await updater.downloadUpdate();
 });

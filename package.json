@@ -1,7 +1,7 @@
 {
   "name": "nexia-launcher",
   "productName": "Nexia Launcher",
-  "version": "1.7.3",
+  "version": "1.8.0",
   "description": "Nexia Launcher — Minecraft Java instance launcher",
   "main": "src/main.js",
   "author": "Nexia Studio",
@@ -58,7 +58,15 @@
       "th",
       "en-US"
     ],
-    "compression": "maximum"
+    "compression": "maximum",
+    "fileAssociations": [
+      {
+        "ext": "nxpack",
+        "name": "Nexia Pack",
+        "description": "Nexia Launcher instance pack",
+        "role": "Editor"
+      }
+    ]
   },
   "repository": "https://github.com/zxzzdea-arch/nexia-launcher-java"
 }

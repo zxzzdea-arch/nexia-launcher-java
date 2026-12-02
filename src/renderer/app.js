@@ -1092,10 +1092,43 @@ nexia.onGameRunning((id) => {
 });
 
 // ---------- updater ----------
-nexia.onUpdater((u) => {
-  if (u.state === 'available') toast(`กำลังโหลด Nexia เวอร์ชันใหม่ ${u.version}...`);
-  if (u.state === 'ready') toast('อัปเดต Nexia พร้อมติดตั้ง', false, { label: 'รีสตาร์ท', fn: () => nexia.installUpdate() });
-});
+const UP = { st: null, later: false };
+function renderUpdate(u) {
+  UP.st = u;
+  const show = ['available', 'downloading', 'ready', 'error'].includes(u.state);
+  $('upChip').classList.toggle('hide', !show);
+  if (!show) return;
+  $('upCur').textContent = 'v' + (u.current || '');
+  $('upNew').textContent = 'v' + (u.version || '');
+  const dl = u.state === 'downloading' || u.state === 'ready';
+  $('upProg').classList.toggle('hide', !dl);
+  if (dl) {
+    const pct = Math.round(u.percent || 0);
+    $('upBar').style.width = pct + '%'; $('upPct').textContent = pct + '%';
+    $('upSpeed').textContent = u.bps ? (u.bps / 1048576).toFixed(1) + ' MB/s' : '';
+  }
+  $('upMsg').textContent = u.state === 'error' ? 'อัปเดตไม่สำเร็จ: ' + (u.error || '') + ' — ลองใหม่อีกครั้ง'
+    : u.state === 'ready' ? (S.playing ? 'โหลดเสร็จแล้ว — ปิดเกมก่อนแล้วกดติดตั้ง' : 'โหลดเสร็จแล้ว กำลังติดตั้ง แล้วเปิดใหม่ให้เอง…')
+    : u.state === 'downloading' ? 'กำลังโหลดอัปเดต… อย่าเพิ่งปิดลอนเชอร์'
+    : 'อัปเดตแล้วลอนเชอร์จะเปิดใหม่ให้เอง ใช้เวลาไม่กี่วินาที' + (S.playing ? ' (ปิดเกมก่อนตอนติดตั้ง)' : '');
+  $('upActs').classList.toggle('hide', u.state === 'downloading' || (u.state === 'ready' && !S.playing && u.installNow));
+  $('upGo').textContent = u.state === 'error' ? 'ลองใหม่' : u.state === 'ready' ? 'ติดตั้งเลย' : 'อัปเดตเลย';
+  $('upLater').textContent = 'ไว้ทีหลัง';
+  if (!UP.later || u.state === 'downloading' || u.state === 'error') openUpdate();
+}
+function openUpdate() { const m = $('upModal'); if (!m.classList.contains('hide')) return; m.classList.remove('hide'); requestAnimationFrame(() => m.classList.add('on')); }
+function closeUpdate() { const m = $('upModal'); m.classList.remove('on'); setTimeout(() => m.classList.add('hide'), 250); }
+$('upGo').onclick = async () => {
+  if (UP.st?.state === 'ready') return nexia.installUpdate();
+  $('upGo').disabled = true;
+  try { await nexia.downloadUpdate(); } catch (e) { renderUpdate({ ...UP.st, state: 'error', error: clean(e) }); }
+  finally { $('upGo').disabled = false; }
+};
+$('upLater').onclick = () => { UP.later = true; closeUpdate(); toast('อัปเดตไว้ทีหลังได้ — กดป้าย "อัปเดตใหม่" มุมล่างขวาเมื่อพร้อม'); };
+$('upChip').onclick = () => { UP.later = false; openUpdate(); };
+$('upModal').onclick = (e) => { if (e.target.id === 'upModal' && UP.st?.state !== 'downloading') $('upLater').click(); };
+nexia.onUpdater(renderUpdate);
+nexia.updaterState?.().then((u) => { if (u) renderUpdate(u); }).catch(() => {});
 
 // ---------- start ----------
 // ---------- หน้าโหลดตอนเปิดแอป ----------

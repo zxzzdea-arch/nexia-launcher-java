@@ -579,3 +579,24 @@ html[data-tone="warm"]{--bg:#0f0c0a;--bg2:#141009;--card:#19140f;--card2:#201a14
 .cEmpty .btn{margin-top:14px}
 #v-instance.isCustom .serverOnly{display:none!important}
 #v-instance:not(.isCustom) .customOnly{display:none!important}
+
+/* ---------- อัปเดตลอนเชอร์ ---------- */
+#upModal{z-index:200}
+.upBox{position:relative;width:min(420px,calc(100vw - 40px));background:var(--card);border:1px solid var(--line2);border-radius:22px;padding:30px 26px 22px;text-align:center;overflow:hidden;transform:translateY(14px) scale(.96);transition:transform .4s cubic-bezier(.34,1.56,.64,1);box-shadow:0 40px 120px -20px #000}
+.skinModal.on .upBox{transform:none}
+.upGlow{position:absolute;inset:-40% -20% auto;height:220px;background:radial-gradient(closest-side,rgba(var(--accent-rgb,255,255,255),.22),transparent);pointer-events:none}
+.upLogo{width:64px;height:64px;object-fit:contain;position:relative;animation:upFloat 3s ease-in-out infinite}
+@keyframes upFloat{50%{transform:translateY(-5px)}}
+.upTitle{font-size:20px;font-weight:700;margin-top:12px;position:relative}
+.upVer{display:flex;justify-content:center;align-items:center;gap:10px;margin:10px 0 4px;font-family:var(--mono);font-size:14px;position:relative}
+.upVer span{color:var(--mute)}
+.upVer b{background:var(--white);color:var(--ink);padding:2px 10px;border-radius:8px}
+.upArrow{color:var(--dim)!important}
+.upProg{margin:14px 0 6px}
+.upBar{height:8px;border-radius:99px;background:var(--bg2);overflow:hidden;border:1px solid var(--line)}
+.upBar i{display:block;height:100%;width:0;background:var(--white);border-radius:99px;transition:width .25s}
+.upStat{display:flex;justify-content:space-between;font-size:12px;color:var(--mute);margin-top:6px;font-family:var(--mono)}
+.upActs{justify-content:center;margin-top:16px;gap:10px}
+.upActs .btn{min-width:130px;justify-content:center}
+.upChip{border:1px solid var(--white);background:none;color:var(--white);border-radius:99px;font:inherit;font-size:11px;padding:1px 10px;cursor:pointer;margin-right:10px;animation:upPulse 2s infinite}
+@keyframes upPulse{50%{opacity:.55}}

@@ -287,7 +287,7 @@
     <footer class="statusbar">
       <span class="dot" id="sbDot"></span><span id="sbText">กำลังเชื่อมต่อ...</span>
       <span class="grow"></span>
-      <span id="sbRam"></span><span class="sep">·</span><span id="sbVer"></span>
+      <button class="upChip hide" id="upChip">อัปเดตใหม่</button><span id="sbRam"></span><span class="sep">·</span><span id="sbVer"></span>
     </footer>
   </div>
 </div>
@@ -304,6 +304,17 @@
       <button class="btn ghost sm on" id="skinWalk">ท่าเดิน</button>
       <button class="btn sm" id="skinChange">เปลี่ยนสกิน ↗</button>
     </div>
+  </div>
+</div>
+<div class="skinModal hide" id="upModal" role="dialog" aria-modal="true">
+  <div class="upBox">
+    <div class="upGlow"></div>
+    <img src="logo.png" alt="" class="upLogo">
+    <div class="upTitle">มีอัปเดต Nexia ใหม่</div>
+    <div class="upVer"><span id="upCur"></span><span class="upArrow">→</span><b id="upNew"></b></div>
+    <p class="muted small" id="upMsg">อัปเดตแล้วลอนเชอร์จะเปิดใหม่ให้เอง ใช้เวลาไม่กี่วินาที</p>
+    <div class="upProg hide" id="upProg"><div class="upBar"><i id="upBar"></i></div><div class="upStat"><span id="upPct">0%</span><span id="upSpeed"></span></div></div>
+    <div class="row upActs" id="upActs"><button class="btn ghost" id="upLater">ไว้ทีหลัง</button><button class="btn primary" id="upGo">อัปเดตเลย</button></div>
   </div>
 </div>
 <div class="skinModal hide" id="cModal" role="dialog" aria-modal="true">

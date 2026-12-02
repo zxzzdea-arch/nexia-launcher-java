@@ -425,6 +425,94 @@ ipcMain.handle('extras:openFolder', async (_e, id, kind) => {
   const d = path.join(mc.instanceDir(id), kind === 'shader' ? 'shaderpacks' : 'resourcepacks');
   fs.mkdirSync(d, { recursive: true }); require('electron').shell.openPath(d);
 });
+// ---------- ซ่อมมอด: ตรวจทุกไฟล์มอดกับเซิร์ฟเวอร์ ไฟล์เสีย/หาย → โหลดใหม่ ----------
+ipcMain.handle('mods:repair', async (_e, id) => {
+  if (games.has(id) || busy.has(id)) throw new Error('ปิดเกม/รอโหลดเสร็จก่อนแล้วค่อยซ่อม');
+  busy.add(id);
+  const send = (p) => win?.webContents.send('repair:progress', { id, ...p });
+  const L = (line, level) => log(line, level, id);
+  try {
+    L('── ซ่อมมอด ──');
+    send({ text: 'กำลังยืนยันบัญชี...' });
+    let sess;
+    try { sess = await auth.session(); } catch (e) { if (/LOGIN_REQUIRED/.test(e.message)) throw new Error('LOGIN_REQUIRED'); throw e; }
+    const acc = { name: sess.name, uuid: sess.uuid };
+    const { instance, files } = await mc.api(acc, `/instances/${encodeURIComponent(id)}/manifest`);
+    const gameDir = mc.instanceDir(id);
+    await vault.wipe(gameDir).catch(() => {});            // มอดที่ค้างจากเกมที่แครชไปก่อนหน้า
+    const mods = files.filter((f) => mc.isVaulted(f.path));
+    let bad = 0;
+    for (let i = 0; i < mods.length; i++) {
+      const f = mods[i];
+      send({ text: `กำลังตรวจมอด ${i + 1}/${mods.length}`, percent: (i + 1) / mods.length * 0.5 });
+      let ok = false;
+      try { ok = (await vault.has(id, f.path, f.size)) && (await vault.sha1Of(id, f.path)) === f.sha1; } catch {}
+      if (!ok) { bad++; L('✗ มอดเสีย/หาย: ' + f.path.split('/').pop(), 'warn'); await mc.removeLocal(id, f.path); }
+    }
+    // โหลดเฉพาะมอดที่เสีย (ไฟล์อื่นอย่าง config ไม่แตะ เพราะผู้เล่นอาจแก้เอง)
+    const skip = new Set(files.filter((f) => !mc.isVaulted(f.path)).map((f) => f.path));
+    const n = await mc.syncFiles(acc, instance, files, (p) => {
+      if (p.stage === 'download') send({ text: p.text, percent: 0.5 + (p.percent || 0) * 0.5 });
+    }, L, { skip });
+    // ของเสริมจากคลังเสริมที่ไฟล์หาย
+    const st = await extras.state(gameDir, files.map((f) => f.path));
+    const lost = st.list.filter((x) => x.missing);
+    L(bad ? `ซ่อมแล้ว: โหลดมอดใหม่ ${n} ไฟล์` : `มอดครบทั้ง ${mods.length} ตัว ไม่มีไฟล์เสีย`, 'ok');
+    return { checked: mods.length, bad, fixed: n, lostExtras: lost.map((x) => x.title) };
+  } finally { busy.delete(id); send({ done: true }); }
+});
+
+// ---------- Screenshots ของ instance ----------
+const shotDir = (id) => path.join(mc.instanceDir(id), 'screenshots');
+const shotName = (n) => { n = String(n || ''); if (!/^[^\\/:*?"<>|]{1,200}\.(png|jpe?g)$/i.test(n) || n.startsWith('.')) throw new Error('ชื่อไฟล์ไม่ถูกต้อง'); return n; };
+ipcMain.handle('shots:list', async (_e, id) => {
+  const { nativeImage } = require('electron');
+  let ents = [];
+  try { ents = await fs.promises.readdir(shotDir(id), { withFileTypes: true }); } catch { return []; }
+  const out = [];
+  for (const e of ents) {
+    if (!e.isFile() || !/\.(png|jpe?g)$/i.test(e.name)) continue;
+    const full = path.join(shotDir(id), e.name);
+    const st = await fs.promises.stat(full).catch(() => null); if (!st) continue;
+    out.push({ name: e.name, size: st.size, mtime: st.mtimeMs, full });
+  }
+  out.sort((a, b) => b.mtime - a.mtime);
+  // รูปย่อ (เฉพาะ 120 รูปล่าสุด กันช้า)
+  return out.map((x, i) => {
+    let thumb = '';
+    if (i < 120) { try { const im = nativeImage.createFromPath(x.full); if (!im.isEmpty()) thumb = im.resize({ width: 360, quality: 'good' }).toDataURL(); } catch {} }
+    return { name: x.name, size: x.size, mtime: x.mtime, thumb };
+  });
+});
+ipcMain.handle('shots:full', async (_e, id, name) => {
+  const { nativeImage } = require('electron');
+  const im = nativeImage.createFromPath(path.join(shotDir(id), shotName(name)));
+  if (im.isEmpty()) throw new Error('เปิดรูปไม่ได้');
+  const sz = im.getSize();
+  return (sz.width > 2560 ? im.resize({ width: 2560, quality: 'best' }) : im).toDataURL();
+});
+ipcMain.handle('shots:save', async (_e, id, names) => {
+  const list = (Array.isArray(names) ? names : [names]).map(shotName);
+  if (!list.length) return null;
+  if (list.length === 1) {
+    const r = await dialog.showSaveDialog(win, { title: 'บันทึกรูป', defaultPath: path.join(app.getPath('pictures'), list[0]), filters: [{ name: 'รูปภาพ', extensions: ['png', 'jpg', 'jpeg'] }] });
+    if (r.canceled || !r.filePath) return null;
+    await fs.promises.copyFile(path.join(shotDir(id), list[0]), r.filePath);
+    return r.filePath;
+  }
+  const r = await dialog.showOpenDialog(win, { title: `เลือกโฟลเดอร์ที่จะบันทึก ${list.length} รูป`, defaultPath: app.getPath('pictures'), properties: ['openDirectory', 'createDirectory'] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  for (const n of list) await fs.promises.copyFile(path.join(shotDir(id), n), path.join(r.filePaths[0], n));
+  return r.filePaths[0];
+});
+ipcMain.handle('shots:copy', async (_e, id, name) => {
+  const { nativeImage, clipboard } = require('electron');
+  clipboard.writeImage(nativeImage.createFromPath(path.join(shotDir(id), shotName(name))));
+});
+ipcMain.handle('shots:delete', async (_e, id, name) => { await shell.trashItem(path.join(shotDir(id), shotName(name))); });
+ipcMain.handle('shots:folder', async (_e, id) => { fs.mkdirSync(shotDir(id), { recursive: true }); shell.openPath(shotDir(id)); });
+ipcMain.handle('shots:show', async (_e, id, name) => { shell.showItemInFolder(path.join(shotDir(id), shotName(name))); });
+
 ipcMain.handle('mods:toggle', async (_e, id, rel, enabled) => {
   if (games.has(id) || busy.has(id)) throw new Error('ปิดเกมก่อนแล้วค่อยเปิด/ปิดมอด');
   setDisabled(id, rel, !enabled);

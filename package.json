@@ -1,7 +1,7 @@
 {
   "name": "nexia-launcher",
   "productName": "Nexia Launcher",
-  "version": "1.8.2",
+  "version": "1.8.3",
   "description": "Nexia Launcher — Minecraft Java instance launcher",
   "main": "src/main.js",
   "author": "Nexia Studio",
@@ -34,7 +34,7 @@
     "win": {
       "target": [
         {
-          "target": "nsis-web",
+          "target": "nsis",
           "arch": [
             "x64"
           ]
@@ -48,12 +48,6 @@
         "url": "https://nexia-launcher-api.zxzzdea.workers.dev/dl/"
       }
     ],
-    "nsisWeb": {
-      "oneClick": true,
-      "perMachine": false,
-      "shortcutName": "Nexia Launcher",
-      "artifactName": "Nexia-Launcher-Setup-${version}.${ext}"
-    },
     "electronLanguages": [
       "th",
       "en-US"
@@ -66,7 +60,13 @@
         "description": "Nexia Launcher instance pack",
         "role": "Editor"
       }
-    ]
+    ],
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "shortcutName": "Nexia Launcher",
+      "artifactName": "Nexia-Launcher-Full-${version}.${ext}"
+    }
   },
   "repository": "https://github.com/zxzzdea-arch/nexia-launcher-java"
 }

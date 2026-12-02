@@ -22,6 +22,15 @@ jobs:
       - name: Build (ไม่ publish ขึ้น GitHub)
         run: npx electron-builder --win --publish never
 
+      - name: Build หน้า Setup ใหม่ (Nexia-Launcher-Setup.exe — โหลดตัวเต็มพร้อมบอกจำนวนที่โหลด)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+          & $csc /nologo /target:winexe /optimize+ /codepage:65001 /out:dist\Nexia-Launcher-Setup.exe /win32icon:build\icon.ico /win32manifest:bootstrap\app.manifest "/resource:src\renderer\logo.png,logo.png" /r:System.Windows.Forms.dll /r:System.Drawing.dll bootstrap\Setup.cs
+          if ($LASTEXITCODE -ne 0) { throw "compile Setup ไม่ผ่าน" }
+          Get-Item dist\Nexia-Launcher-Setup.exe | Format-List Name,Length
+
       - name: อัปตัวติดตั้ง ขึ้น Cloudflare
         shell: pwsh
         env:
@@ -37,7 +46,7 @@ jobs:
             Write-Host ""
           }
           # 1) ไฟล์ติดตั้ง + ไฟล์อัปเดต -> _rel/   (latest.yml, .exe, .7z, .blockmap)
-          Get-ChildItem dist -Recurse -File | Where-Object { $_.FullName -notmatch 'win-unpacked' } | Where-Object { $_.Name -match '\.(exe|7z|blockmap)$' -or $_.Name -eq 'latest.yml' } | ForEach-Object {
+          Get-ChildItem dist -File | Where-Object { $_.FullName -notmatch 'win-unpacked' } | Where-Object { $_.Name -match '\.(exe|7z|blockmap)$' -or $_.Name -eq 'latest.yml' } | ForEach-Object {
             $t = if ($_.Name.EndsWith('.yml')) { 'text/yaml' } else { 'application/octet-stream' }
             Put $_.FullName "_rel/$($_.Name)" $t
           }

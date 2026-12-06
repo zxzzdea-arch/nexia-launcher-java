@@ -3,6 +3,7 @@ name: Deploy Web
 #   docs/site/**      -> /            (เว็บ Nexia Studio)
 #   docs/download/**  -> /launcher/   (หน้าโหลด Nexia Launcher)
 #   docs/index.html   -> /admin       (แอดมิน launcher)
+#   docs/lucidus/**   -> lucidus.space (เว็บพอร์ต · ดูก่อนผูกโดเมนได้ที่ /lx/)
 on:
   workflow_dispatch:
   push:
@@ -41,4 +42,5 @@ jobs:
           up docs/download _web/launcher/
           up docs/site _web/
           put docs/index.html _web/admin/index.html
+          up docs/lucidus _lx/
           echo "เสร็จ — เว็บ: $API/  ·  Launcher: $API/launcher/  ·  แอดมิน launcher: $API/admin"

@@ -621,3 +621,35 @@ html[data-tone="warm"]{--bg:#0f0c0a;--bg2:#141009;--card:#19140f;--card2:#201a14
 
 .libMore{display:flex;align-items:center;justify-content:center;gap:10px;padding:14px 10px 10px;font-size:12.5px}
 #contentReload.busy svg{animation:rspin .8s linear infinite}
+
+/* ---- กล่องยืนยัน / แอนตี้ไวรัส ---- */
+.askBox{width:min(420px,92vw);background:var(--bg2,#121216);border:1px solid var(--line);border-radius:20px;padding:24px 24px 20px;text-align:center;box-shadow:0 30px 80px #000a;transform:scale(.96);transition:transform .2s}
+.skinModal.on .askBox{transform:none}
+.askBox.wide{width:min(560px,94vw);text-align:left}
+.askIco{width:48px;height:48px;border-radius:14px;display:grid;place-items:center;margin:0 auto 12px;background:#ffffff10;border:1px solid var(--line)}
+.askBox.wide .askIco{margin:0 0 12px}
+.askIco svg{width:22px;height:22px}
+.askIco.bad{background:#ff5a5a1a;border-color:#ff5a5a40;color:#ff8080}
+.askIco.warn{background:#ffc24d1a;border-color:#ffc24d40;color:#ffcf70}
+.askTitle{display:block;font-size:17px;margin-bottom:6px;word-break:break-word}
+.askActs{justify-content:flex-end;gap:8px;margin-top:18px}
+.askBox:not(.wide) .askActs{justify-content:center}
+.btn.dangerFill{background:#e5484d;color:#fff;border-color:#e5484d}
+.btn.dangerFill:hover{background:#f05a5f}
+.avErr{color:#ff9a9a;background:#ff5a5a12;border:1px solid #ff5a5a30;border-radius:10px;padding:8px 10px;word-break:break-word}
+.avPath{display:flex;align-items:center;gap:8px;justify-content:space-between;background:#ffffff08;border:1px solid var(--line);border-radius:10px;padding:6px 6px 6px 12px;margin:10px 0;word-break:break-all}
+.avSteps{margin:6px 0 0;padding-left:18px;line-height:1.8}
+/* ---- รูป instance ---- */
+.cImgs{display:flex;gap:10px;margin-bottom:4px}
+.cPic{position:relative;border:1px dashed var(--line);border-radius:12px;background:#ffffff06 center/cover no-repeat;cursor:pointer;display:grid;place-items:center;transition:border-color .15s,background-color .15s;overflow:hidden}
+.cPic:hover{border-color:#ffffff60;background-color:#ffffff0c}
+.cPic.has{border-style:solid}
+.cPic.has .cPicHint{opacity:0}
+.cPic.has:hover .cPicHint{opacity:1;background:#000a;padding:4px 8px;border-radius:8px}
+.cBanner{flex:1;height:92px}
+.cIcon{width:92px;height:92px;flex:none}
+.cPicHint{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--mute,#999);transition:opacity .15s}
+.cPicHint svg{width:14px;height:14px}
+.cPicX{position:absolute;top:6px;right:6px;width:22px;height:22px;border-radius:50%;border:0;background:#000b;color:#fff;font-size:11px;cursor:pointer}
+.cPicX:hover{background:#e5484d}
+#askModal,#avModal{z-index:260}

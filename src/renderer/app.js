@@ -2,7 +2,10 @@ const isC = (id) => /^c_[a-z0-9]{6,20}$/.test(String(id || ''));
 const LOCALE = window.NX_LANG === 'en' ? 'en-GB' : 'th-TH';
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const clean = (e) => String(e && e.message ? e.message : e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+const clean = (e) => String(e && e.message ? e.message : e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '').replace(/\s*\[AV\]/g, '');
+const isAV = (e) => /\[AV\]/.test(String(e && e.message ? e.message : e));
+const LOADER_NAME = { vanilla: 'Vanilla', fabric: 'Fabric', forge: 'Forge', neoforge: 'NeoForge', quilt: 'Quilt' };
+const loaderName = (l) => LOADER_NAME[String(l || '').toLowerCase()] || cap(l);
 const fmtSize = (n) => (n >= 1073741824 ? (n / 1073741824).toFixed(2) + ' GB' : n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB');
 const fmtRam = (mb) => (mb >= 1024 ? (Math.round((mb / 1024) * 10) / 10) + ' GB' : mb + ' MB');
 const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : '');
@@ -259,7 +262,7 @@ function card(inst) {
   const body = document.createElement('div'); body.className = 'body';
   body.append(iconEl(inst));
   const t = document.createElement('div'); t.className = 't';
-  t.innerHTML = `<div class="n">${esc(inst.name)}</div><div class="s">${esc(cap(inst.loader))} ${esc(inst.loader_version || '')}</div>`;
+  t.innerHTML = `<div class="n">${esc(inst.name)}</div><div class="s">${esc(loaderName(inst.loader))} ${esc(inst.loader_version || '')}</div>`;
   body.append(t); c.append(body);
   c.insertAdjacentHTML('beforeend', `<div class="foot"><span>Minecraft ${esc(inst.mc_version)}</span><span>${esc(ago(inst.lastPlayed))}</span></div>`);
   const qp = document.createElement('button'); qp.className = 'qp'; qp.title = 'เล่น';
@@ -287,7 +290,7 @@ function renderHero() {
   body.append(iconEl(pick, 'instIcon xl'));
   const t = document.createElement('div');
   t.innerHTML = `<div class="eyebrow">${pick.lastPlayed ? 'เล่นต่อจากครั้งล่าสุด' : 'แนะนำสำหรับคุณ'}</div><h2>${esc(pick.name)}</h2>
-    <div class="meta"><span class="chip w">${esc(cap(pick.loader))} ${esc(pick.loader_version || '')}</span><span class="chip">Minecraft ${esc(pick.mc_version)}</span><span class="chip">${esc(ago(pick.lastPlayed))}</span></div>`;
+    <div class="meta"><span class="chip w">${esc(loaderName(pick.loader))} ${esc(pick.loader_version || '')}</span><span class="chip">Minecraft ${esc(pick.mc_version)}</span><span class="chip">${esc(ago(pick.lastPlayed))}</span></div>`;
   body.append(t);
   const btn = document.createElement('button'); btn.className = 'btn play go';
   btn.innerHTML = `<svg><use href="#i-play"/></svg><span>${S.playing === pick.id ? 'กำลังเล่นอยู่' : S.running.has(pick.id) ? 'กำลังเตรียม...' : pick.installed && !pick.needsUpdate ? 'เล่น' : pick.installed ? 'อัปเดต & เล่น' : 'ติดตั้ง & เล่น'}</span>`;
@@ -359,7 +362,7 @@ function renderInstanceHead(i) {
   $('iIcon').replaceWith(Object.assign(iconEl(i, 'instIcon xl'), { id: 'iIcon' }));
   $('iEyebrow').textContent = i.custom ? 'Custom · ของคุณเอง' : `Server · จากแอดมิน · ${i.id}`;
   $('iName').textContent = i.name;
-  $('iChips').innerHTML = (S.playing === i.id ? '<span class="chip live">กำลังเล่นอยู่</span>' : '') + `<span class="chip kind ${i.custom ? 'custom' : 'server'}">${i.custom ? 'CUSTOM' : 'SERVER'}</span>` + [`<span class="chip w">${esc(cap(i.loader))} ${esc(i.loader_version || '')}</span>`, `<span class="chip">Minecraft ${esc(i.mc_version)}</span>`, `<span class="chip">RAM ${esc(fmtRam(i.ram))}</span>`].join('');
+  $('iChips').innerHTML = (S.playing === i.id ? '<span class="chip live">กำลังเล่นอยู่</span>' : '') + `<span class="chip kind ${i.custom ? 'custom' : 'server'}">${i.custom ? 'CUSTOM' : 'SERVER'}</span>` + [`<span class="chip w">${esc(loaderName(i.loader))} ${esc(i.loader_version || '')}</span>`, `<span class="chip">Minecraft ${esc(i.mc_version)}</span>`, `<span class="chip">RAM ${esc(fmtRam(i.ram))}</span>`].join('');
   $('iDesc').textContent = i.description || 'ไม่มีคำอธิบาย';
   renderInfo(i); renderPlayBtn(); renderProgress();
   // การ์ดโซนอันตราย / Custom
@@ -369,7 +372,7 @@ function renderInstanceHead(i) {
     dc.querySelector('p').textContent = i.custom ? 'ลบ instance นี้ออกจากเครื่องทั้งหมด รวมโลก (saves) ภาพหน้าจอ และมอด — กู้คืนไม่ได้ ส่งออก .nxpack เก็บไว้ก่อนถ้าอยากเก็บ' : 'ลบทุกอย่างของ instance นี้ในเครื่อง: มอด, config, โลกที่เล่นในเครื่อง (saves), ภาพหน้าจอ, resource pack, การตั้งค่าในเกม และมอดที่ปิดไว้ — แล้วโหลดใหม่ทั้งหมดตอนกดเล่น ใช้เมื่อเกมพังแก้ไม่หาย';
     if (!$('iClear').disabled) $('iClear').querySelector('.holdTxt').textContent = i.custom ? 'กดค้างเพื่อลบ instance' : 'กดค้างเพื่อล้าง instance';
   }
-  if (i.custom) $('cEditInfo').textContent = `${i.name} · Minecraft ${i.mc_version} · ${cap(i.loader)} ${i.loader_version || ''}`;
+  if (i.custom) $('cEditInfo').textContent = `${i.name} · Minecraft ${i.mc_version} · ${loaderName(i.loader)} ${i.loader_version || ''}`;
 }
 function renderInfo(i) {
   const files = S.manifest?.files || [];
@@ -378,7 +381,7 @@ function renderInfo(i) {
   const st = i.custom ? 'Custom' : !i.installed ? 'ยังไม่ติดตั้ง' : i.needsUpdate ? 'มีอัปเดต' : 'ล่าสุดแล้ว';
   $('iStats').innerHTML = [['มอด', S.manifest ? mods : '–', 'ตัว'], ['ขนาด', S.manifest ? fmtSize(total).split(' ')[0] : '–', S.manifest ? fmtSize(total).split(' ')[1] : ''], ['RAM', fmtRam(i.ram).split(' ')[0], fmtRam(i.ram).split(' ')[1]], ['สถานะ', st, '']]
     .map(([k, v, u]) => `<div class="stat"><div class="k">${esc(k)}</div><div class="v">${esc(v)}<small>${esc(u)}</small></div></div>`).join('');
-  const kv = [['ID', i.id], ['Minecraft', i.mc_version], ['Loader', `${cap(i.loader)} ${i.loader_version || ''}`], i.custom ? ['ประเภท', 'Custom'] : ['เวอร์ชันแพ็ก', 'v' + i.version], ['เล่นล่าสุด', ago(i.lastPlayed)], ['ไฟล์ทั้งหมด', S.manifest ? files.length + ' ไฟล์' : '…']];
+  const kv = [['ID', i.id], ['Minecraft', i.mc_version], ['Loader', `${loaderName(i.loader)} ${i.loader_version || ''}`], i.custom ? ['ประเภท', 'Custom'] : ['เวอร์ชันแพ็ก', 'v' + i.version], ['เล่นล่าสุด', ago(i.lastPlayed)], ['ไฟล์ทั้งหมด', S.manifest ? files.length + ' ไฟล์' : '…']];
   $('iInfo').innerHTML = '<div class="cardLabel">ข้อมูล</div>' + kv.map(([k, v]) => `<div class="kv"><span>${esc(k)}</span><span>${esc(v)}</span></div>`).join('');
 }
 function renderPlayBtn() {
@@ -439,7 +442,8 @@ function setTab(tab) {
 }
 
 // content
-const KINDS = [['all', 'ทั้งหมด'], ['mods/', 'มอด'], ['config/', 'Config'], ['resourcepacks/', 'Resource'], ['shaderpacks/', 'Shader']];
+const KINDS = [['all', 'ทั้งหมด'], ['mods/', 'มอด'], ['resourcepacks/', 'Resource'], ['shaderpacks/', 'Shader']];
+const shownFile = (p) => !/^(config|defaultconfigs|kubejs)\//.test(p);  // แท็บคอนเทนต์ไม่แสดงไฟล์ config
 const kindOf = (p) => (p.startsWith('mods/') ? 'มอด' : p.startsWith('config/') ? 'Config' : p.startsWith('resourcepacks/') ? 'Resource Pack' : p.startsWith('shaderpacks/') ? 'Shader' : 'ไฟล์');
 S.local = null;
 async function loadLocal(id) {
@@ -470,8 +474,8 @@ function renderContent() {
     ? `<div class="miRow"><span class="pill no">ไม่มีในแอดมินพาแนล</span><div class="miFiles"><span class="miFile">${esc(it.x.title)} <span class="muted small">${esc(it.x.number)}</span><button class="btn sm ghost" data-xoff="${esc(it.x.project)}" ${locked ? 'disabled' : ''}>ปิด</button></span></div></div>`
     : `<div class="miRow"><span class="pill bad">แอดมินลบออกแล้ว</span><div class="miFiles"><span class="miFile">${esc(it.name || it.p.split('/').pop())} <span class="muted small">จะถูกลบเองตอนกดเล่น</span></span></div></div>`).join('') : '';
   const q = $('contentSearch').value.trim().toLowerCase();
-  const files = S.manifest.files.filter((f) => (S.kind === 'all' || f.path.startsWith(S.kind)) && (!q || f.path.toLowerCase().includes(q)));
-  const nOff = S.manifest.files.filter((f) => off.has(f.path)).length;
+  const files = S.manifest.files.filter((f) => shownFile(f.path) && (S.kind === 'all' || f.path.startsWith(S.kind)) && (!q || f.path.toLowerCase().includes(q)));
+  const nOff = S.manifest.files.filter((f) => shownFile(f.path) && off.has(f.path)).length;
   const nX = (S.extras?.list || []).length + (S.extras?.loose || []).length;
   $('contentCount').textContent = `${files.length} ไฟล์` + (nOff ? ` · ปิดไว้ ${nOff}` : '') + (nX && !isC(S.current) ? ` · ไม่มีในแอดมินพาแนล ${nX}` : '');
   const bad = new Set();
@@ -516,22 +520,23 @@ $('t-content').addEventListener('change', (e) => {
   const rel = t.dataset.tog, on = t.checked;
   modAction(() => nexia.toggleMod(S.current, rel, on), `${on ? 'เปิด' : 'ปิด'}ใช้งาน ${rel.split('/').pop()} แล้ว`);
 });
-let delArm = null;
-$('t-content').addEventListener('click', (e) => {
+$('t-content').addEventListener('click', async (e) => {
   const xo = e.target.closest('[data-xoff]');
   if (xo) return modAction(() => nexia.exToggle(S.current, xo.dataset.xoff, false), 'ปิดใช้งานมอดเสริมแล้ว');
   const xd = e.target.closest('[data-xdel]');
   if (xd) {
-    const k = 'x:' + xd.dataset.xdel;
-    if (delArm !== k) { delArm = k; xd.classList.add('armed'); toast('กดถังขยะอีกครั้งเพื่อลบของเสริมนี้'); setTimeout(() => { if (delArm === k) { delArm = null; xd.classList.remove('armed'); } }, 3000); return; }
-    delArm = null; return modAction(() => nexia.exRemove(S.current, xd.dataset.xdel), 'ลบของเสริมแล้ว');
+    const x = (S.extras?.list || []).find((i) => i.project === xd.dataset.xdel);
+    const ok = await ask({ title: 'ลบของเสริมนี้?', msg: `${x?.title || 'ของเสริม'}${x?.number ? ' ' + x.number : ''} จะถูกลบออกจากเครื่อง`, ok: 'ลบ', danger: true });
+    if (ok) modAction(() => nexia.exRemove(S.current, xd.dataset.xdel), 'ลบของเสริมแล้ว');
+    return;
   }
   const o = e.target.closest('[data-off]');
   if (o) return modAction(() => nexia.toggleMod(S.current, o.dataset.off, false), 'ปิดใช้งาน ' + o.dataset.off.split('/').pop() + ' แล้ว');
   const d = e.target.closest('[data-del]'); if (!d) return;
-  if (delArm !== d.dataset.del) { delArm = d.dataset.del; d.classList.add('armed'); toast('กดถังขยะอีกครั้งเพื่อลบ ' + delArm.split('/').pop() + ' ออกจากเครื่อง'); setTimeout(() => { if (delArm === d.dataset.del) { delArm = null; d.classList.remove('armed'); } }, 3000); return; }
-  const rel = delArm; delArm = null;
-  modAction(() => nexia.deleteMod(S.current, rel), 'ลบ ' + rel.split('/').pop() + (isC(S.current) ? ' แล้ว' : ' แล้ว (เปิดใช้งานอีกครั้ง = โหลดกลับมา)'));
+  const rel = d.dataset.del, name = S.local?.info?.[rel]?.name || rel.split('/').pop();
+  const cust = isC(S.current);
+  const ok = await ask({ title: `ลบ ${name}?`, msg: cust ? `ไฟล์ ${rel.split('/').pop()} จะถูกลบออกจาก instance นี้ (ย้อนกลับไม่ได้)` : `ไฟล์ ${rel.split('/').pop()} จะถูกลบออกจากเครื่อง — กดเปิดใช้งานอีกครั้งเมื่อไหร่ก็โหลดกลับมาได้`, ok: 'ลบ', danger: true });
+  if (ok) modAction(() => nexia.deleteMod(S.current, rel), 'ลบ ' + rel.split('/').pop() + ' แล้ว');
 });
 $('contentSearch').oninput = renderContent;
 // รีโหลดแท็บมอด: กดเอง หรือไฟล์ในโฟลเดอร์เปลี่ยน (ลบ/ลากมาวาง) → รีโหลดเอง
@@ -637,7 +642,7 @@ async function libInstall() {
     const added = await nexia.exInstall(S.current, L.pick, curInst());
     toast('ลงแล้ว: ' + added.join(', '));
     await loadLocal(S.current); renderHits();
-  } catch (e) { toast(clean(e), true); }
+  } catch (e) { toast(clean(e), true); if (isAV(e)) openAV(clean(e)); }
   finally { L.busy = false; renderSide(); }
 }
 $('libOpen').onclick = openLib;
@@ -819,6 +824,7 @@ async function play(id) {
     if (/CANCELLED/.test(clean(e))) { S.progress[id] = { stage: 'error', text: 'ยกเลิกแล้ว — กดเล่นเพื่อโหลดต่อจากที่ค้าง' }; toast('ยกเลิกแล้ว'); return; }
     if (/LOGIN_REQUIRED/.test(clean(e))) { S.progress[id] = null; S.running.delete(id); return showLogin('เซสชันหมดอายุ กรุณาเข้าสู่ระบบอีกครั้ง'); }
     S.progress[id] = { stage: 'error', text: '✗ ' + clean(e) };
+    if (isAV(e)) openAV(clean(e));
     toast(clean(e), true);
   } finally {
     S.running.delete(id);
@@ -1027,12 +1033,13 @@ function renderCustom() {
   S.custom.forEach((i, n) => { const c = card(i); c.style.setProperty('--i', n); g.append(c); });
 }
 // ---- สร้าง / แก้ไข ----
-const C = { edit: null, loader: 'fabric', mcList: [], seq: 0 };
+const C = { edit: null, loader: 'fabric', mcList: [], seq: 0, img: {}, cur: {} };
 async function openCModal(edit) {
   C.edit = edit || null;
   $('cModalTitle').textContent = edit ? 'แก้ไข instance' : 'สร้าง instance';
   $('cSave').textContent = edit ? 'บันทึก' : 'สร้าง';
   $('cName').value = edit?.name || '';
+  C.img = {}; C.cur = { banner: edit?.banner_url || '', icon: edit?.icon_url || '' }; renderCImgs();
   C.loader = edit?.loader || 'fabric';
   $('cLoader').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.l === C.loader));
   $('cHint').textContent = '';
@@ -1062,7 +1069,7 @@ async function loadLv(pick) {
     sel.innerHTML = l.map((v) => `<option value="${esc(v.id)}">${esc(v.id)}${v.rec ? ' — ล่าสุดที่แนะนำ' : ''}</option>`).join('') || '<option value="">—</option>';
     const rec = l.find((v) => v.rec) || l[0];
     sel.value = pick && l.some((v) => v.id === pick) ? pick : rec?.id || '';
-    $('cHint').textContent = l.length ? '' : `${cap(C.loader)} ยังไม่รองรับ Minecraft ${$('cMc').value}`;
+    $('cHint').textContent = l.length ? '' : `${loaderName(C.loader)} ยังไม่รองรับ Minecraft ${$('cMc').value}`;
   } catch (e) { if (seq === C.seq) { sel.innerHTML = '<option value="">—</option>'; $('cHint').textContent = clean(e); } }
   sel.disabled = false;
 }
@@ -1077,6 +1084,7 @@ $('cSave').onclick = async () => {
   const b = $('cSave'); b.disabled = true;
   try {
     const m = C.edit ? await nexia.customUpdate(C.edit.id, o) : await nexia.customCreate(o);
+    for (const k of ['banner', 'icon']) if (C.img[k] !== undefined) { try { await nexia.customSetImage(m.id, k, C.img[k]); } catch (e) { toast(clean(e), true); } }
     closeCModal(); await loadCustom();
     toast((C.edit ? 'บันทึกแล้ว: ' : 'สร้างแล้ว: ') + m.name);
     go('instance', m.id);
@@ -1084,6 +1092,52 @@ $('cSave').onclick = async () => {
   finally { b.disabled = false; }
 };
 $('cNew').onclick = () => openCModal();
+// ---- รูปแบนเนอร์ / ไอคอน (ไม่เกิน 5 MB — ย่อเป็น WebP ก่อนเก็บ) ----
+const IMG_MAX = 5 * 1048576;
+function renderCImgs() {
+  for (const k of ['banner', 'icon']) {
+    const el = $(k === 'banner' ? 'cBanner' : 'cIcon');
+    const v = C.img[k] !== undefined ? C.img[k] : C.cur[k];
+    el.style.backgroundImage = v ? `url("${v}")` : '';
+    el.classList.toggle('has', !!v);
+    el.querySelector('.cPicX').classList.toggle('hide', !v);
+  }
+}
+function readImage(file) {
+  return new Promise((res, rej) => {
+    const fr = new FileReader();
+    fr.onload = () => { const img = new Image(); img.onload = () => res(img); img.onerror = () => rej(new Error('เปิดรูปนี้ไม่ได้')); img.src = fr.result; };
+    fr.onerror = () => rej(new Error('อ่านไฟล์ไม่ได้'));
+    fr.readAsDataURL(file);
+  });
+}
+function toWebp(img, kind) {
+  const c = document.createElement('canvas'), g = c.getContext('2d');
+  const W = img.naturalWidth, H = img.naturalHeight;
+  if (kind === 'icon') { // ตัดเป็นสี่เหลี่ยมจัตุรัสตรงกลาง
+    const sz = Math.min(W, H), out = Math.min(256, sz); c.width = c.height = out;
+    g.imageSmoothingQuality = 'high'; g.drawImage(img, (W - sz) / 2, (H - sz) / 2, sz, sz, 0, 0, out, out);
+  } else {
+    const k = Math.min(1, 1920 / W, 1080 / H); c.width = Math.round(W * k); c.height = Math.round(H * k);
+    g.imageSmoothingQuality = 'high'; g.drawImage(img, 0, 0, c.width, c.height);
+  }
+  for (const q of [0.9, 0.8, 0.65, 0.5]) { const d = c.toDataURL('image/webp', q); if (d.length * 0.75 < IMG_MAX) return d; }
+  throw new Error('รูปใหญ่เกินไป');
+}
+let cPick = null;
+$('cModal').addEventListener('click', (e) => {
+  const x = e.target.closest('[data-imgx]');
+  if (x) { e.stopPropagation(); C.img[x.dataset.imgx] = null; renderCImgs(); return; }
+  const p = e.target.closest('[data-img]');
+  if (p) { cPick = p.dataset.img; $('cImgFile').value = ''; $('cImgFile').click(); }
+});
+$('cImgFile').onchange = async () => {
+  const f = $('cImgFile').files[0]; if (!f || !cPick) return;
+  if (f.size > IMG_MAX) { $('cHint').textContent = `รูปใหญ่เกิน 5 MB (${fmtSize(f.size)}) — เลือกรูปที่เล็กกว่านี้`; return; }
+  if (!/^image\/(png|jpeg|webp|gif)$/.test(f.type)) { $('cHint').textContent = 'รองรับเฉพาะ PNG / JPG / WebP / GIF'; return; }
+  try { const img = await readImage(f); C.img[cPick] = toWebp(img, cPick); $('cHint').textContent = ''; renderCImgs(); }
+  catch (e) { $('cHint').textContent = clean(e); }
+};
 $('cEdit').onclick = () => { const i = find(S.current); if (i?.custom) openCModal(i); };
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('cModal').classList.contains('hide')) closeCModal(); });
 // ---- ส่งออก / นำเข้า ----
@@ -1215,6 +1269,47 @@ $('vSite').onclick = (e) => { e.preventDefault(); nexia.openUrl('https://nexiate
 
 nexia.onUpdater(renderUpdate);
 nexia.updaterState?.().then((u) => { if (u) renderUpdate(u); }).catch(() => {});
+
+// ---------- กล่องยืนยัน ----------
+let askRes = null;
+function ask({ title, msg = '', ok = 'ตกลง', cancel = 'ยกเลิก', danger = false, icon = 'i-trash' }) {
+  if (askRes) askRes(false);
+  $('askTitle').textContent = title; $('askMsg').textContent = msg;
+  $('askYes').textContent = ok; $('askNo').textContent = cancel;
+  $('askYes').classList.toggle('dangerFill', !!danger);
+  $('askIco').className = 'askIco' + (danger ? ' bad' : ''); $('askIco').innerHTML = `<svg><use href="#${icon}"/></svg>`;
+  const m = $('askModal'); m.classList.remove('hide'); requestAnimationFrame(() => m.classList.add('on'));
+  setTimeout(() => $('askYes').focus(), 30);
+  return new Promise((res) => { askRes = res; });
+}
+function askDone(v) {
+  const r = askRes; askRes = null;
+  const m = $('askModal'); m.classList.remove('on'); setTimeout(() => { if (!askRes) m.classList.add('hide'); }, 200);
+  r?.(v);
+}
+$('askYes').onclick = () => askDone(true);
+$('askNo').onclick = () => askDone(false);
+$('askModal').onclick = (e) => { if (e.target.id === 'askModal') askDone(false); };
+document.addEventListener('keydown', (e) => { if (!askRes) return; if (e.key === 'Escape') { e.stopImmediatePropagation(); askDone(false); } else if (e.key === 'Enter') { e.preventDefault(); askDone(true); } }, true);
+
+// ---------- แอนตี้ไวรัสบล็อกมอด ----------
+async function openAV(msg) {
+  $('avMsg').textContent = msg || '';
+  $('avMsg').classList.toggle('hide', !msg);
+  try { $('avPath').textContent = await nexia.avPath(); } catch { $('avPath').textContent = '%APPDATA%\\.nexia'; }
+  const m = $('avModal'); m.classList.remove('hide'); requestAnimationFrame(() => m.classList.add('on'));
+}
+function closeAV() { const m = $('avModal'); m.classList.remove('on'); setTimeout(() => m.classList.add('hide'), 200); }
+$('avClose').onclick = closeAV;
+$('avModal').onclick = (e) => { if (e.target.id === 'avModal') closeAV(); };
+$('avCopy').onclick = () => { navigator.clipboard.writeText($('avPath').textContent).then(() => toast('คัดลอกที่อยู่โฟลเดอร์แล้ว')).catch(() => {}); };
+$('avGo').onclick = async () => {
+  const b = $('avGo'); b.disabled = true; const t = b.textContent; b.innerHTML = '<span class="spin"></span> รอยืนยันสิทธิ์ (UAC)…';
+  try { await nexia.avExclude(); toast('เพิ่มข้อยกเว้นแล้ว — กดเล่นอีกครั้งได้เลย'); closeAV(); }
+  catch (e) { toast(clean(e), true); }
+  finally { b.disabled = false; b.textContent = t; }
+};
+$('sAv').onclick = () => openAV('');
 
 // ---------- start ----------
 // ---------- หน้าโหลดตอนเปิดแอป ----------

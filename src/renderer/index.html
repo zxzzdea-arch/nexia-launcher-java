@@ -303,6 +303,12 @@
             <div class="toneRow" id="sTone"><button data-t="dark">ดำเทา</button><button data-t="black">ดำสนิท</button><button data-t="slate">น้ำเงินเข้ม</button><button data-t="warm">น้ำตาลอุ่น</button></div>
           </div>
           <div class="card">
+            <div class="cardLabel">โปรแกรมกันไวรัส</div>
+            <h4>มอดโหลดไม่ได้ / หายไปเอง</h4>
+            <p class="muted small">ถ้ามอดบางตัว (เช่น Essential) โดนแอนตี้ไวรัสบล็อก ไม่ต้องปิดกันไวรัสทั้งเครื่อง — เพิ่มโฟลเดอร์เกมของ Nexia เป็นข้อยกเว้นแทน</p>
+            <div class="row" style="margin-top:10px"><button class="btn ghost" id="sAv"><svg><use href="#i-alert"/></svg>ตั้งค่าข้อยกเว้นแอนตี้ไวรัส</button></div>
+          </div>
+          <div class="card">
             <div class="cardLabel">ทั่วไป</div>
             <label class="toggle"><input type="checkbox" id="sDiscord"><span></span>แสดงสถานะบน Discord</label>
             <p class="muted small" id="sDiscordNote" style="margin:4px 0 12px 52px"></p>
@@ -347,13 +353,42 @@
     <div class="row upActs" id="upActs"><button class="btn ghost" id="upLater">ไว้ทีหลัง</button><button class="btn primary" id="upGo">อัปเดตเลย</button></div>
   </div>
 </div>
+<div class="skinModal hide" id="askModal" role="dialog" aria-modal="true">
+  <div class="askBox">
+    <div class="askIco" id="askIco"><svg><use href="#i-trash"/></svg></div>
+    <b class="askTitle" id="askTitle"></b>
+    <p class="muted small" id="askMsg"></p>
+    <div class="row askActs"><button class="btn ghost" id="askNo">ยกเลิก</button><button class="btn primary" id="askYes">ตกลง</button></div>
+  </div>
+</div>
+<div class="skinModal hide" id="avModal" role="dialog" aria-modal="true">
+  <div class="askBox wide">
+    <div class="askIco warn"><svg><use href="#i-alert"/></svg></div>
+    <b class="askTitle">โปรแกรมกันไวรัสบล็อกไฟล์มอด</b>
+    <p class="small avErr" id="avMsg"></p>
+    <p class="muted small">มอดบางตัว เช่น <b>Essential</b> ถูกโปรแกรมกันไวรัสเข้าใจผิดว่าเป็นไวรัสบ่อย ๆ <b>ไม่ต้องปิดกันไวรัสทั้งเครื่อง</b> แค่เพิ่มโฟลเดอร์เกมของ Nexia เป็นข้อยกเว้นก็พอ</p>
+    <div class="avPath"><span class="mono small" id="avPath"></span><button class="btn icon ghost sm" id="avCopy" title="คัดลอกที่อยู่"><svg><use href="#i-copy"/></svg></button></div>
+    <ul class="avSteps muted small">
+      <li><b>Windows Defender:</b> กดปุ่ม "เพิ่มข้อยกเว้น" ด้านล่าง → Windows จะถามสิทธิ์ (UAC) → กด <b>Yes</b></li>
+      <li><b>แอนตี้ไวรัสตัวอื่น</b> (Avast, AVG, Kaspersky, RAV ฯลฯ): เปิดโปรแกรมนั้น → หาเมนู Exceptions / ข้อยกเว้น → เพิ่มโฟลเดอร์ด้านบน</li>
+      <li>ถ้ามีไฟล์ถูกกักกัน (Quarantine) ให้กดกู้คืน/อนุญาต แล้วกลับมากดเล่นใหม่</li>
+    </ul>
+    <div class="row askActs"><button class="btn ghost" id="avClose">ปิด</button><button class="btn primary" id="avGo">เพิ่มข้อยกเว้น Windows Defender</button></div>
+  </div>
+</div>
 <div class="skinModal hide" id="cModal" role="dialog" aria-modal="true">
   <div class="cBox">
     <div class="libTop"><div><b id="cModalTitle">สร้าง instance</b><div class="muted small">Custom · เก็บในเครื่องคุณเท่านั้น</div></div><button class="btn icon sm" id="cX">✕</button></div>
     <label class="lbl">ชื่อ instance</label>
     <input id="cName" maxlength="48" placeholder="เช่น Survival กับเพื่อน">
+    <label class="lbl">รูปของ instance <span class="muted small">· ไม่เกิน 5 MB (PNG / JPG / WebP / GIF)</span></label>
+    <div class="cImgs">
+      <div class="cPic cBanner" id="cBanner" data-img="banner" title="คลิกเพื่อเลือกรูปแบนเนอร์"><span class="cPicHint"><svg><use href="#i-plus"/></svg>แบนเนอร์</span><button class="cPicX hide" data-imgx="banner" title="ลบรูป">✕</button></div>
+      <div class="cPic cIcon" id="cIcon" data-img="icon" title="คลิกเพื่อเลือกรูปไอคอน"><span class="cPicHint"><svg><use href="#i-plus"/></svg>ไอคอน</span><button class="cPicX hide" data-imgx="icon" title="ลบรูป">✕</button></div>
+    </div>
+    <input type="file" id="cImgFile" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
     <label class="lbl">Loader</label>
-    <div class="seg" id="cLoader" style="display:inline-flex"><button data-l="vanilla">Vanilla</button><button data-l="fabric">Fabric</button><button data-l="forge">Forge</button></div>
+    <div class="seg" id="cLoader" style="display:inline-flex"><button data-l="vanilla">Vanilla</button><button data-l="fabric">Fabric</button><button data-l="forge">Forge</button><button data-l="neoforge">NeoForge</button></div>
     <div class="cRow">
       <div><label class="lbl">เวอร์ชัน Minecraft</label><select id="cMc" class="jsel"></select>
         <label class="toggle small" style="margin-top:6px"><input type="checkbox" id="cSnap"><span></span>แสดง snapshot ด้วย</label></div>

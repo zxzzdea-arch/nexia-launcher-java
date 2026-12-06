@@ -653,3 +653,10 @@ html[data-tone="warm"]{--bg:#0f0c0a;--bg2:#141009;--card:#19140f;--card2:#201a14
 .cPicX{position:absolute;top:6px;right:6px;width:22px;height:22px;border-radius:50%;border:0;background:#000b;color:#fff;font-size:11px;cursor:pointer}
 .cPicX:hover{background:#e5484d}
 #askModal,#avModal{z-index:260}
+
+.netList{margin-top:12px;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.netSum{padding:10px 12px;font-size:12.5px;border-bottom:1px solid var(--line)}
+.netSum.ok{color:#86e3b0;background:#86e3b00d}.netSum.bad{color:#ff9a9a;background:#ff5a5a0d}
+.netRow{display:grid;grid-template-columns:10px minmax(0,1fr) minmax(64px,auto);gap:10px;align-items:center;padding:7px 12px;font-size:12px;border-top:1px solid #ffffff08}
+.netRow i{width:8px;height:8px;border-radius:50%;background:#86e3b0}.netRow.bad i{background:#ff6b6b}
+.netRow .nh{display:block;color:var(--mute,#888);font-size:10.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.netRow .nm{max-width:240px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.netRow .nm{text-align:right;color:var(--mute,#888)}.netRow.bad .nm{color:#ff9a9a}

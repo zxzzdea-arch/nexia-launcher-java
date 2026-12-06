@@ -1311,6 +1311,29 @@ $('avGo').onclick = async () => {
 };
 $('sAv').onclick = () => openAV('');
 
+// ---------- ทดสอบการเชื่อมต่อ ----------
+let NET = null;
+$('sNet').onclick = async () => {
+  const b = $('sNet'), list = $('sNetList');
+  b.disabled = true; const t = b.innerHTML; b.innerHTML = '<span class="spin"></span> กำลังทดสอบ… (ไม่เกิน 30 วิ)';
+  list.classList.remove('hide'); list.innerHTML = '<div class="muted small">กำลังเช็กทีละเว็บ…</div>';
+  try {
+    NET = await nexia.netTest();
+    const bad = NET.res.filter((x) => !x.ok);
+    list.innerHTML = `<div class="netSum ${bad.length ? 'bad' : 'ok'}">${bad.length ? `เข้าไม่ได้ ${bad.length} เว็บ — ${bad.some((x) => /Nexia/.test(x.name)) && !NET.res.filter((x) => /Nexia/.test(x.name)).some((x) => x.ok) ? 'เข้าเซิร์ฟเวอร์ Nexia ไม่ได้เลย ลองเปลี่ยนเน็ต / ปิด VPN / เปลี่ยน DNS เป็น 1.1.1.1' : 'ลองเปลี่ยนเน็ต, ปิด VPN หรือเปลี่ยน DNS เป็น 1.1.1.1 แล้วทดสอบใหม่'}` : 'เชื่อมต่อได้ครบทุกเว็บ ✓'}${NET.speed ? ` · ความเร็วโหลด ${NET.speed.mbps.toFixed(2)} MB/s` : ''}</div>`
+      + NET.res.map((x) => `<div class="netRow ${x.ok ? 'ok' : 'bad'}"><i></i><span class="nn">${esc(x.name)}<small class="nh mono">${esc(x.host)}</small></span><span class="nm">${x.ok ? x.ms + ' ms' : esc(x.err)}</span></div>`).join('');
+    $('sNetCopy').classList.remove('hide');
+  } catch (e) { list.innerHTML = `<div class="netSum bad">${esc(clean(e))}</div>`; }
+  finally { b.disabled = false; b.innerHTML = t; }
+};
+$('sNetCopy').onclick = () => {
+  if (!NET) return;
+  const txt = `Nexia Launcher v${S.sys?.version || ''} · ทดสอบเน็ต ${new Date(NET.at).toLocaleString('th-TH')}\n`
+    + NET.res.map((x) => `${x.ok ? '✓' : '✗'} ${x.name} (${x.host}) ${x.ok ? x.ms + 'ms' : x.err}`).join('\n')
+    + (NET.speed ? `\nความเร็วโหลด: ${NET.speed.mbps.toFixed(2)} MB/s (${NET.speed.via})` : '');
+  navigator.clipboard.writeText(txt).then(() => toast('คัดลอกผลทดสอบแล้ว')).catch(() => {});
+};
+
 // ---------- start ----------
 // ---------- หน้าโหลดตอนเปิดแอป ----------
 const T0 = Date.now();

@@ -307,27 +307,47 @@ async function ensureLoader(inst, progress, log) {
   if (inst.loader === 'forge') {
     const id = `${mc}-forge-${lv}`;
     if (exists(path.join(ROOT, 'versions', id, id + '.json'))) return id;
-    const { java } = await resolveJava(vanilla.javaVersion?.component, vanilla.javaVersion?.majorVersion, progress, log);
     const full = `${mc}-${lv}`;
-    const inst_jar = path.join(CACHE, `forge-${full}-installer.jar`);
-    progress({ stage: 'loader', text: `กำลังโหลด Forge ${lv}...` });
-    await download(`https://maven.minecraftforge.net/net/minecraftforge/forge/${full}/forge-${full}-installer.jar`, inst_jar, {}, { label: 'Forge installer', log });
-    const lp = path.join(ROOT, 'launcher_profiles.json');
-    if (!exists(lp)) await writeJson(lp, { profiles: {}, version: 3 });
-    if (!exists(jar)) throw new Error('ไม่พบไฟล์ Minecraft ' + mc);
-    progress({ stage: 'loader', text: 'กำลังติดตั้ง Forge (ครั้งแรก 1-3 นาที)...' });
-    const onLine = (l) => { progress({ stage: 'loader', text: 'Forge: ' + l.slice(0, 90) }); log('[forge] ' + l); };
-    try { await run(java, ['-jar', inst_jar, '--installClient', ROOT], CACHE, onLine); }
-    catch (e) {
-      if (e.cancelled) throw e;
-      log('⚠ ติดตั้ง Forge ไม่สำเร็จ ลองใหม่อีกครั้ง... (' + e.message + ')', 'warn');
-      try { await run(java, ['-jar', inst_jar, '--installClient', ROOT], CACHE, onLine); }
-      catch (e2) { await fsp.rm(inst_jar, { force: true }); throw new Error('ติดตั้ง Forge ไม่สำเร็จ — เช็กเน็ตแล้วกดอีกครั้ง (' + e2.message + ')'); }
-    }
-    if (!exists(path.join(ROOT, 'versions', id, id + '.json'))) throw new Error('ติดตั้ง Forge แล้วไม่พบเวอร์ชัน ' + id);
-    return id;
+    return forgeLike({ name: 'Forge', id, url: `https://maven.minecraftforge.net/net/minecraftforge/forge/${full}/forge-${full}-installer.jar`, jarName: `forge-${full}-installer.jar` }, mc, vanilla, jar, progress, log);
+  }
+
+  if (inst.loader === 'neoforge') {
+    // 1.20.1 = net.neoforged:forge (1.20.1-47.1.x) · ที่เหลือ = net.neoforged:neoforge
+    const legacy = /^1\.20\.1-/.test(lv);
+    const art = legacy ? 'forge' : 'neoforge';
+    const guess = legacy ? `1.20.1-forge-${lv.slice(7)}` : `neoforge-${lv}`;
+    if (exists(path.join(ROOT, 'versions', guess, guess + '.json'))) return guess;
+    return forgeLike({ name: 'NeoForge', id: null, url: `https://maven.neoforged.net/releases/net/neoforged/${art}/${lv}/${art}-${lv}-installer.jar`, jarName: `neoforge-${lv}-installer.jar` }, mc, vanilla, jar, progress, log);
   }
   throw new Error('ไม่รู้จัก loader: ' + inst.loader);
+}
+
+// ติดตั้ง Forge / NeoForge ด้วยตัวติดตั้งของมันเอง (--installClient) แล้วคืน id เวอร์ชัน
+async function forgeLike(o, mc, vanilla, jar, progress, log) {
+  const { java } = await resolveJava(vanilla.javaVersion?.component, vanilla.javaVersion?.majorVersion, progress, log);
+  const inst_jar = path.join(CACHE, o.jarName);
+  progress({ stage: 'loader', text: `กำลังโหลด ${o.name}...` });
+  if (!exists(inst_jar)) await download(o.url, inst_jar, {}, { label: o.name + ' installer', log });
+  // id จริงอยู่ใน install_profile.json ของตัวติดตั้ง
+  let id = o.id;
+  try { const pj = JSON.parse(new AdmZip(inst_jar).getEntry('install_profile.json').getData().toString('utf8')); id = pj.version || pj.install?.target || id; } catch {}
+  if (!id) { await fsp.rm(inst_jar, { force: true }); throw new Error(`ไฟล์ติดตั้ง ${o.name} เสีย — กดอีกครั้งเพื่อโหลดใหม่`); }
+  if (exists(path.join(ROOT, 'versions', id, id + '.json'))) return id;
+  const lp = path.join(ROOT, 'launcher_profiles.json');
+  if (!exists(lp)) await writeJson(lp, { profiles: {}, version: 3 });
+  if (!exists(jar)) throw new Error('ไม่พบไฟล์ Minecraft ' + mc);
+  progress({ stage: 'loader', text: `กำลังติดตั้ง ${o.name} (ครั้งแรก 1-3 นาที)...` });
+  const tag = '[' + o.name.toLowerCase() + '] ';
+  const onLine = (l) => { progress({ stage: 'loader', text: o.name + ': ' + l.slice(0, 90) }); log(tag + l); };
+  try { await run(java, ['-jar', inst_jar, '--installClient', ROOT], CACHE, onLine); }
+  catch (e) {
+    if (e.cancelled) throw e;
+    log(`⚠ ติดตั้ง ${o.name} ไม่สำเร็จ ลองใหม่อีกครั้ง... (${e.message})`, 'warn');
+    try { await run(java, ['-jar', inst_jar, '--installClient', ROOT], CACHE, onLine); }
+    catch (e2) { await fsp.rm(inst_jar, { force: true }); throw new Error(`ติดตั้ง ${o.name} ไม่สำเร็จ — เช็กเน็ตแล้วกดอีกครั้ง (${e2.message})`); }
+  }
+  if (!exists(path.join(ROOT, 'versions', id, id + '.json'))) throw new Error(`ติดตั้ง ${o.name} แล้วไม่พบเวอร์ชัน ${id}`);
+  return id;
 }
 
 // ---------------- libraries / natives / assets ----------------
@@ -408,7 +428,7 @@ function scanMods(gameDir, mc) {
     let mid = [];
     try {
       const z = new AdmZip(path.join(dir, f));
-      const toml = z.getEntry('META-INF/mods.toml')?.getData().toString('utf8');
+      const toml = (z.getEntry('META-INF/mods.toml') || z.getEntry('META-INF/neoforge.mods.toml'))?.getData().toString('utf8');
       if (toml) {
         let inMods = false;
         for (const line of toml.split(/\r?\n/)) {

@@ -404,6 +404,33 @@ async function playCustom(id, sess, s, ctl, progress, L) {
   attachGame(id, child, gameDir, s);
 }
 
+// ---------- โปรแกรมกันไวรัส ----------
+// error ที่ดูเหมือนแอนตี้ไวรัสบล็อก/ลบไฟล์ → ติด [AV] ให้หน้าจอขึ้นวิธีแก้
+function avTag(e) {
+  if (!e || /\[AV\]/.test(e.message || '')) return e;
+  if (/^(EPERM|EACCES|EBUSY|UNKNOWN)$/.test(e.code || '') || /virus|unwanted|operation not permitted|ไฟล์ถูกใช้งานอยู่|ไฟล์ถูกล็อก/i.test(e.message || '')) e.message = (e.message || 'ไฟล์ถูกบล็อก') + ' [AV]';
+  return e;
+}
+const NEXIA_ROOT = () => path.join(process.env.APPDATA || os.homedir(), '.nexia');
+// เพิ่มโฟลเดอร์ .nexia เป็นข้อยกเว้นของ Windows Defender (ขอสิทธิ์ผู้ดูแลผ่าน UAC — ผู้เล่นกดยืนยันเอง)
+ipcMain.handle('av:exclude', async () => {
+  if (process.platform !== 'win32') throw new Error('ใช้ได้เฉพาะ Windows');
+  const dir = NEXIA_ROOT();
+  fs.mkdirSync(dir, { recursive: true });
+  const inner = `try { Add-MpPreference -ExclusionPath '${dir.replace(/'/g, "''")}' -ErrorAction Stop; exit 0 } catch { exit 2 }`;
+  const enc = Buffer.from(inner, 'utf16le').toString('base64');
+  const outer = `try { $p = Start-Process -FilePath powershell.exe -Verb RunAs -WindowStyle Hidden -Wait -PassThru -ArgumentList '-NoProfile','-NonInteractive','-EncodedCommand','${enc}'; exit $p.ExitCode } catch { exit 1223 }`;
+  const code = await new Promise((res) => {
+    const p = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', outer], { windowsHide: true });
+    p.on('close', res); p.on('error', () => res(-1));
+  });
+  if (code === 1223) throw new Error('ยกเลิกการขอสิทธิ์ผู้ดูแล (UAC) — ต้องกด Yes ถึงจะเพิ่มได้');
+  if (code !== 0) throw new Error('เพิ่มข้อยกเว้นใน Windows Defender ไม่ได้ — ถ้าใช้แอนตี้ไวรัสตัวอื่น ให้เพิ่มโฟลเดอร์นี้ในโปรแกรมนั้นเอง');
+  log('เพิ่ม ' + dir + ' เป็นข้อยกเว้นของ Windows Defender แล้ว', 'ok');
+  return dir;
+});
+ipcMain.handle('av:path', () => NEXIA_ROOT());
+
 ipcMain.handle('instances:play', async (_e, id) => {
   if (busy.has(id)) return;
   if (games.size) throw new Error('มีเกมเปิดอยู่แล้ว — ปิดเกมเดิมก่อน');
@@ -445,6 +472,11 @@ ipcMain.handle('instances:play', async (_e, id) => {
         const bad = await vault.materialize(id, gameDir, plan.rels, (i, t) => progress({ stage: 'mods', text: `กำลังเตรียมมอด ${i}/${t}...`, percent: i / t }));
         const nx = bad.length ? 0 : await extras.materialize(gameDir, L);
         if (nx) L(`มอดเสริม (คลังเสริม) ${nx} ตัว`);
+        if (bad.blocked?.length && !bad.length) {
+          await vault.wipe(gameDir);
+          const names = bad.blocked.map((r) => r.split('/').pop()).slice(0, 3).join(', ');
+          throw new Error(`โปรแกรมกันไวรัสบล็อกไฟล์มอด ${bad.blocked.length} ไฟล์ (${names}) [AV]`);
+        }
         if (bad.length) {
           await vault.wipe(gameDir);
           for (const rel of bad) await mc.removeLocal(id, rel); // ลบเฉพาะไฟล์ที่เสีย ไฟล์อื่นเก็บไว้
@@ -456,7 +488,9 @@ ipcMain.handle('instances:play', async (_e, id) => {
   } catch (e) {
     vault.wipe(mc.instanceDir(id)).catch(() => {});
     if (e.cancelled || ctl.signal.aborted) { log('ยกเลิกแล้ว', 'warn', id); throw new Error('CANCELLED'); }
+    avTag(e);
     log('✗ ' + e.message, 'error', id);
+    if (/\[AV\]/.test(e.message)) log('ⓘ ไฟล์ถูกโปรแกรมกันไวรัสบล็อก — กด "เพิ่มข้อยกเว้น Windows Defender" ในหน้าต่างที่ขึ้นมา หรือในตั้งค่า', 'warn', id);
     throw e;
   } finally {
     preps.delete(id);
@@ -513,8 +547,10 @@ ipcMain.handle('extras:install', async (_e, id, versionId, inst) => {
     const st = await mc.localState(id);
     haveIds = Object.values(st.files || {}).flatMap((c) => c.ids || []);
   }
-  const r = await extras.install({ gameDir: mc.instanceDir(id), versionId: String(versionId), inst: instInfo(inst), haveIds, noMods: running, log: (l, lv) => log(l, lv || 'info', id) });
-  return r.added;
+  try {
+    const r = await extras.install({ gameDir: mc.instanceDir(id), versionId: String(versionId), inst: instInfo(inst), haveIds, noMods: running, log: (l, lv) => log(l, lv || 'info', id) });
+    return r.added;
+  } catch (e) { throw avTag(e); }
 });
 const notBusyMod = async (id, project, what) => { const x = (await extras.readList(mc.instanceDir(id))).find((i) => i.project === project); if (!x || x.kind === 'mod') notBusy(id, what); };
 ipcMain.handle('extras:toggle', async (_e, id, project, on) => { await notBusyMod(id, String(project), 'เปิด/ปิดมอด'); await extras.setEnabled(mc.instanceDir(id), String(project), on); });
@@ -534,6 +570,7 @@ async function refreshCustom() {
 ipcMain.handle('custom:list', async () => { const l = await refreshCustom(); updatePresence(); return l; });
 ipcMain.handle('custom:create', async (_e, o) => { const m = await custom.create(o || {}); log(`สร้าง instance ${m.name} (Custom)`, 'ok', m.id); await refreshCustom(); return m; });
 ipcMain.handle('custom:update', async (_e, id, o) => { const m = await custom.update(String(id), o || {}); await refreshCustom(); return m; });
+ipcMain.handle('custom:setImage', async (_e, id, kind, dataUrl) => { const r = await custom.setImage(String(id), String(kind), dataUrl ? String(dataUrl) : null); await refreshCustom(); return r; });
 ipcMain.handle('custom:delete', async (_e, id) => {
   if (games.has(id) || busy.has(id)) throw new Error('ปิดเกมก่อนแล้วค่อยลบ instance');
   await custom.remove(String(id));

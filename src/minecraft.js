@@ -157,7 +157,7 @@ async function renameRetry(a, b) {
   for (let i = 0; ; i++) {
     try { await fsp.rename(a, b); return; } catch (e) {
       if (i >= 8 || !/EPERM|EBUSY|EACCES/.test(e.code)) {
-        if (/EPERM|EBUSY|EACCES/.test(e.code)) throw new Fatal('ไฟล์ถูกใช้งานอยู่ — ปิดเกมก่อนแล้วลองใหม่: ' + path.basename(b));
+        if (/EPERM|EBUSY|EACCES/.test(e.code)) throw new Fatal('ไฟล์ถูกล็อก (เกมยังเปิดอยู่ หรือโปรแกรมกันไวรัสบล็อก): ' + path.basename(b));
         throw e;
       }
       await sleep(400 * (i + 1));

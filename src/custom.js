@@ -10,7 +10,7 @@ const extras = require('./extras');
 
 const ROOT = path.join(mc.NEXIA_DIR, 'custom');
 const META = 'nexia-custom.json';
-const LOADERS = ['vanilla', 'fabric', 'forge'];
+const LOADERS = ['vanilla', 'fabric', 'forge', 'neoforge'];
 const KIND_DIRS = ['mods', 'resourcepacks', 'shaderpacks'];
 
 const newId = () => 'c_' + crypto.randomBytes(6).toString('hex');
@@ -30,6 +30,25 @@ function validate(o) {
   return { name, mc_version: o.mc_version, loader, loader_version: loader === 'vanilla' ? '' : o.loader_version, ram_mb: ram, description: String(o.description || '').slice(0, 300) };
 }
 
+// รูปแบนเนอร์ / ไอคอนของ instance (เก็บเป็นไฟล์ในโฟลเดอร์ instance)
+const IMG = { banner: 'nexia-banner.webp', icon: 'nexia-icon.webp' };
+async function imgUrl(id, kind) {
+  try { const b = await fsp.readFile(path.join(mc.instanceDir(id), IMG[kind])); return 'data:image/webp;base64,' + b.toString('base64'); } catch { return ''; }
+}
+async function setImage(id, kind, dataUrl) {
+  await get(id);
+  if (!IMG[kind]) throw new Error('ประเภทรูปไม่ถูกต้อง');
+  const f = path.join(mc.instanceDir(id), IMG[kind]);
+  if (!dataUrl) { await fsp.rm(f, { force: true }); return ''; }
+  const m = String(dataUrl).match(/^data:image\/webp;base64,([A-Za-z0-9+/=]+)$/);
+  if (!m) throw new Error('ไฟล์รูปไม่ถูกต้อง');
+  const buf = Buffer.from(m[1], 'base64');
+  if (buf.length > 5 * 1048576) throw new Error('รูปใหญ่เกิน 5 MB');
+  if (buf.subarray(0, 4).toString('latin1') !== 'RIFF' || buf.subarray(8, 12).toString('latin1') !== 'WEBP') throw new Error('ไฟล์รูปไม่ถูกต้อง');
+  await fsp.writeFile(f + '.tmp', buf); await fsp.rename(f + '.tmp', f);
+  return dataUrl;
+}
+
 async function list() {
   let ents = [];
   try { ents = await fsp.readdir(ROOT, { withFileTypes: true }); } catch { return []; }
@@ -37,7 +56,7 @@ async function list() {
   for (const e of ents) {
     if (!e.isDirectory() || !mc.isCustom(e.name)) continue;
     const m = await readJson(path.join(ROOT, e.name, META));
-    if (m && m.id === e.name) out.push(m);
+    if (m && m.id === e.name) { m.banner_url = await imgUrl(m.id, 'banner'); m.icon_url = await imgUrl(m.id, 'icon'); out.push(m); }
   }
   return out.sort((a, b) => (b.lastPlayed || b.created || 0) - (a.lastPlayed || a.created || 0));
 }
@@ -60,6 +79,7 @@ async function update(id, o) {
   const m = await get(id);
   const v = validate({ ...m, ...o });
   const next = { ...m, ...v };
+  delete next.banner_url; delete next.icon_url;
   await writeJson(path.join(mc.instanceDir(id), META), next);
   return next;
 }
@@ -76,7 +96,7 @@ async function files(id) {
   const m = await get(id);
   const dir = mc.instanceDir(id);
   const out = [], disabled = [];
-  for (const d of ['mods', 'config', 'resourcepacks', 'shaderpacks', 'kubejs']) {
+  for (const d of ['mods', 'resourcepacks', 'shaderpacks']) {
     const base = path.join(dir, d);
     const walk = async (rel, depth) => {
       let ents = [];
@@ -166,6 +186,24 @@ async function loaderVersions(loader, mcv) {
     if (lat && lat !== rec) out.push({ id: lat, rec: !rec });
     return out;
   }
+  if (loader === 'neoforge') {
+    // NeoForge: 1.20.1 ใช้ net.neoforged:forge (1.20.1-47.1.x) · 1.20.2+ ใช้ net.neoforged:neoforge
+    //   1.21.1 → 21.1.x · 1.21 → 21.0.x · ระบบเลขใหม่ 26.3 → 26.3.0.x · 26.3.1 → 26.3.1.x
+    const legacy = mcv === '1.20.1';
+    const j = await getJ('https://maven.neoforged.net/api/maven/versions/releases/net/neoforged/' + (legacy ? 'forge' : 'neoforge'));
+    let pre;
+    if (legacy) pre = '1.20.1-';
+    else {
+      const old = mcv.match(/^1\.(\d+)(?:\.(\d+))?$/);
+      if (old) pre = `${old[1]}.${old[2] || 0}.`;
+      else { const parts = mcv.split('.'); if (!/^\d+(\.\d+){1,2}$/.test(mcv)) return []; pre = parts.length === 2 ? mcv + '.0.' : mcv + '.'; }
+    }
+    const num = (v) => v.replace(/^1\.20\.1-/, '').split(/[.-]/).map((x) => parseInt(x, 10) || 0);
+    const cmp = (a, b) => { const x = num(a), y = num(b); for (let i = 0; i < Math.max(x.length, y.length); i++) { if ((x[i] || 0) !== (y[i] || 0)) return (y[i] || 0) - (x[i] || 0); } return 0; };
+    const vs = (j.versions || []).filter((v) => v.startsWith(pre) && okVer(v)).sort(cmp);
+    const stable = vs.find((v) => !/alpha|beta|rc/i.test(v)) || vs[0];
+    return vs.slice(0, 40).map((id) => ({ id, rec: id === stable }));
+  }
   return [];
 }
 
@@ -200,6 +238,7 @@ async function exportPack(id, dest, opt = {}) {
   for (const d of ['mods', 'config', 'resourcepacks', 'shaderpacks', 'kubejs', 'defaultconfigs']) addDir(d);
   if (opt.options && fs.existsSync(path.join(dir, 'options.txt'))) z.addLocalFile(path.join(dir, 'options.txt'), 'overrides');
   if (opt.saves) addDir('saves');
+  for (const f of Object.values(IMG)) if (fs.existsSync(path.join(dir, f))) z.addLocalFile(path.join(dir, f), 'overrides');
   const manifest = { format: 1, generator: 'Nexia Launcher', name: m.name, description: m.description || '', mc_version: m.mc_version, loader: m.loader, loader_version: m.loader_version, ram_mb: m.ram_mb, modrinth, exported: Date.now() };
   z.addFile('nxpack.json', Buffer.from(JSON.stringify(manifest, null, 2)));
   await new Promise((res, rej) => z.writeZip(dest, (e) => (e ? rej(e) : res())));
@@ -223,7 +262,7 @@ async function importPack(file, inst, log = () => {}, progress = () => {}) {
     for (const e of ents) {
       const rel = e.entryName.slice('overrides/'.length);
       if (!rel || /(^|\/)\.\.(\/|$)|^\/|\\|:/.test(rel)) continue;
-      if (!/^(mods|config|resourcepacks|shaderpacks|kubejs|defaultconfigs|saves)\/|^options\.txt$/.test(rel)) continue;
+      if (!/^(mods|config|resourcepacks|shaderpacks|kubejs|defaultconfigs|saves)\/|^options\.txt$|^nexia-(banner|icon)\.webp$/.test(rel)) continue;
       if (/\.(exe|bat|cmd|ps1|vbs|msi|dll|scr|lnk)$/i.test(rel)) continue;
       total += e.header.size; if (total > 4 * MAX_PACK) throw new Error('ไฟล์ข้างในใหญ่ผิดปกติ');
       const out = path.resolve(dir, rel);
@@ -245,4 +284,4 @@ async function importPack(file, inst, log = () => {}, progress = () => {}) {
   return m;
 }
 
-module.exports = { list, get, create, update, touch, remove, files, toggle, del, addFiles, syncExtras, mcVersions, loaderVersions, exportPack, importPack };
+module.exports = { setImage,  list, get, create, update, touch, remove, files, toggle, del, addFiles, syncExtras, mcVersions, loaderVersions, exportPack, importPack };

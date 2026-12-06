@@ -127,19 +127,41 @@ async function wipe(gameDir) {
 }
 
 // ถอดรหัสมอดที่เปิดใช้งานลง mods/ ด้วยชื่อสุ่ม
+// error ที่มาจากโปรแกรมกันไวรัส (บล็อก/ลบไฟล์ตอนเขียน) — ไม่ใช่ไฟล์เสีย ห้ามลบของในห้องนิรภัย
+const isAvErr = (e) => /EPERM|EACCES|EBUSY|UNKNOWN|ENOENT/.test(e?.code || '') || /virus|unwanted|operation not permitted/i.test(e?.message || '');
+const isCorrupt = (e) => /authenticate|ไฟล์มอดเสีย|bad decrypt/i.test(e?.message || '');
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// ถอดรหัสมอดที่เปิดใช้งานลง mods/ ด้วยชื่อสุ่ม
+// คืน array ไฟล์เสีย + .blocked = ไฟล์ที่โปรแกรมกันไวรัสบล็อก/ลบทิ้ง (ของในห้องนิรภัยยังอยู่)
 async function materialize(id, gameDir, rels, progress) {
   const dir = path.join(gameDir, 'mods');
   await fsp.mkdir(dir, { recursive: true });
   await wipe(gameDir);
   const nonce = crypto.randomBytes(8).toString('hex');
-  const bad = [];
+  const bad = [], blocked = [], outs = [];
   let i = 0;
   for (const rel of rels) {
     const out = path.join(dir, mac('run\0' + nonce + '\0' + rel, 28) + '.jar');
-    try { await open(id, rel, out); }
-    catch { bad.push(rel); await fsp.rm(out, { force: true }).catch(() => {}); await remove(id, rel).catch(() => {}); }
+    let done = false;
+    if (!(await fsp.stat(vaultFile(id, rel)).catch(() => null))) { bad.push(rel); progress?.(++i, rels.length); continue; }
+    for (let t = 0; t < 3 && !done; t++) {
+      try { await open(id, rel, out); done = true; }
+      catch (e) {
+        await fsp.rm(out, { force: true }).catch(() => {});
+        if (isCorrupt(e) || !isAvErr(e)) { bad.push(rel); await remove(id, rel).catch(() => {}); break; }
+        if (t === 2) blocked.push(rel); else await wait(400);
+      }
+    }
+    if (done) outs.push([rel, out]);
     progress?.(++i, rels.length);
   }
+  // แอนตี้ไวรัสบางตัวลบไฟล์ทิ้งหลังเขียนเสร็จ (เช่น Essential) → เช็กอีกรอบ
+  if (outs.length && !bad.length) {
+    await wait(1200);
+    for (const [rel, out] of outs) { try { await fsp.access(out); } catch { blocked.push(rel); } }
+  }
+  bad.blocked = blocked;
   return bad;
 }
 
@@ -149,7 +171,7 @@ function modInfo(file) {
   try {
     const AdmZip = require('adm-zip');
     const z = new AdmZip(file);
-    const toml = z.getEntry('META-INF/mods.toml')?.getData().toString('utf8');
+    const toml = (z.getEntry('META-INF/mods.toml') || z.getEntry('META-INF/neoforge.mods.toml'))?.getData().toString('utf8');
     if (toml) {
       let inMods = false;
       for (const line of toml.split(/\r?\n/)) {

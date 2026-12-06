@@ -24,6 +24,7 @@ contextBridge.exposeInMainWorld('nexia', {
   watchContent: (id) => ipcRenderer.invoke('content:watch', id),
   avExclude: () => ipcRenderer.invoke('av:exclude'),
   avPath: () => ipcRenderer.invoke('av:path'),
+  netTest: () => ipcRenderer.invoke('net:test'),
   customSetImage: (id, kind, dataUrl) => ipcRenderer.invoke('custom:setImage', id, kind, dataUrl),
   onContentChanged: on('content:changed'),
   exVersions: (o) => ipcRenderer.invoke('extras:versions', o),

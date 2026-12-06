@@ -28,13 +28,28 @@ async function authHeaders(acc) {
   return h;
 }
 
+// เซิร์ฟเวอร์ Nexia มี 2 ทาง: workers.dev กับโดเมน nexiateam.site — เน็ตบางเจ้าเข้า workers.dev ไม่ได้ → สลับให้เอง
+const BASES = [...new Set([API_URL, 'https://nexiateam.site'].map((u) => u.replace(/\/+$/, '')))];
+let BASE = null, baseAt = 0;
+async function apiBase(force) {
+  if (BASE && !force && Date.now() - baseAt < 10 * 60000) return BASE;
+  const ping = (u) => fetch(u + '/api/latest?ping=' + Date.now(), { signal: AbortSignal.timeout(8000) }).then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return u; });
+  // ทางหลักได้ก่อน ทางสำรองเริ่มช้ากว่านิดหน่อย
+  try { BASE = await Promise.any(BASES.map((u, i) => (i ? sleep(700 * i).then(() => ping(u)) : ping(u)))); }
+  catch { BASE = BASES[0]; }
+  baseAt = Date.now();
+  return BASE;
+}
+const otherBase = (b) => BASES.find((x) => x !== b) || b;
+
 async function api(acc, p, tries = 3) {
   for (let i = 1; ; i++) {
     let res;
+    const base = await apiBase(i > 1);
     try {
-      res = await fetch(API_URL.replace(/\/+$/, '') + '/api' + p, { headers: await authHeaders(acc), signal: AbortSignal.timeout(20000) });
+      res = await fetch(base + '/api' + p, { headers: await authHeaders(acc), signal: AbortSignal.timeout(20000) });
     } catch (e) {
-      if (i >= tries) throw new Error('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ (' + netReason(e) + ')');
+      if (i >= tries) throw new Error('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ (' + netReason(e) + ') — เช็กเน็ต หรือกด "ทดสอบการเชื่อมต่อ" ในตั้งค่า');
       await sleep(1000 * i); continue;
     }
     const data = await res.json().catch(() => ({}));
@@ -118,7 +133,8 @@ async function download(url, dest, headers = {}, opts = {}) {
         kick();
         const body = Readable.fromWeb(res.body);
         body.on('data', (c) => { got += c.length; kick(); onBytes?.(got); });
-        await pipeline(body, fs.createWriteStream(part, { flags: start > 0 ? 'a' : 'w' }));
+        const enc = opts.cipherAt ? [opts.cipherAt(start)] : [];   // เข้ารหัสระหว่างโหลด (ไฟล์ jar จริงไม่แตะดิสก์)
+        await pipeline(body, ...enc, fs.createWriteStream(part, { flags: start > 0 ? 'a' : 'w' }));
       }
       clearTimeout(timer);
 
@@ -129,7 +145,7 @@ async function download(url, dest, headers = {}, opts = {}) {
         throw new Error(`ไฟล์ไม่ครบ (${st.size}/${size} bytes)`);
       }
       if (sha1) {
-        const real = await sha1File(part);
+        const real = opts.hashFile ? await opts.hashFile(part) : await sha1File(part);
         if (real !== sha1) { await fsp.rm(part, { force: true }); throw new Error('ไฟล์เสีย (SHA1 ไม่ตรง) โหลดใหม่ทั้งไฟล์'); }
       }
       signal?.removeEventListener('abort', onAbort);
@@ -272,18 +288,27 @@ async function syncFiles(acc, inst, files, progress, log = () => {}, opt = {}) {
       if (signal?.aborted) return;
       const f = queue.shift();
       const vaulted = isVaulted(f.path);
-      const full = vaulted ? vault.tmpFile(inst.id, f.path) : insideDir(dir, f.path);
-      const url = `${API_URL.replace(/\/+$/, '')}/api/instances/${encodeURIComponent(inst.id)}/file?path=${encodeURIComponent(f.path)}`;
+      const full = vaulted ? vault.ctrTmp(inst.id, f.path) : insideDir(dir, f.path);
+      const urlOf = (b) => `${b}/api/instances/${encodeURIComponent(inst.id)}/file?path=${encodeURIComponent(f.path)}`;
       const nice = path.basename(f.path);
       try {
-        await download(url, full, await authHeaders(acc), {
-          size: f.size, sha1: f.sha1, label: nice, log, signal,
+        const dl = async (b, retries) => download(urlOf(b), full, await authHeaders(acc), {
+          size: f.size, sha1: f.sha1, label: nice, log, signal, retries,
+          // มอด: เข้ารหัสตั้งแต่ตอนโหลด → แอนตี้ไวรัสไม่เห็นไฟล์ jar ระหว่างโหลด (Essential โดนลบบ่อย)
+          cipherAt: vaulted ? (off) => vault.ctrAt(inst.id, f.path, off) : undefined,
+          hashFile: vaulted ? (p) => vault.ctrSha1(inst.id, f.path, p) : undefined,
           onBytes: (n) => { got.set(f.path, n); emit(`กำลังโหลด ${count + 1}/${need.length}: ${nice}`); },
           onRetry: (n, why) => { got.set(f.path, 0); emit(`${why} — ลองใหม่ (${n + 1}/${RETRIES}): ${nice}`, true); },
         });
+        const b0 = await apiBase();
+        try { await dl(b0); }
+        catch (e) {
+          if (e.cancelled || signal?.aborted || otherBase(b0) === b0 || /\((401|403|404)\)/.test(e.message)) throw e;
+          log(`⚠ ${nice}: ลองโหลดผ่านเซิร์ฟเวอร์สำรอง (${otherBase(b0).replace(/^https:\/\//, '')})`, 'warn');
+          await dl(otherBase(b0), 3);
+        }
         if (vaulted) {
-          const info = vault.modInfo(full);
-          await vault.seal(inst.id, f.path, full);
+          const info = await vault.sealCtr(inst.id, f.path, full);
           cache[f.path] = { v: 1, sha1: f.sha1, size: f.size, ...info };
         } else {
           const st = await fsp.stat(full);
@@ -331,4 +356,4 @@ async function removeLocal(id, rel) {
   await writeJson(statePath, st);
 }
 
-module.exports = { isCustom, setTokenProvider, download, syncFiles, modPlan, removeLocal, isVaulted, api, localState, instanceDir, NEXIA_DIR, cancelled };
+module.exports = { apiBase, isCustom, setTokenProvider, download, syncFiles, modPlan, removeLocal, isVaulted, api, localState, instanceDir, NEXIA_DIR, cancelled };

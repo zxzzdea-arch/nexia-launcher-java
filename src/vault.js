@@ -60,6 +60,42 @@ const vaultFile = (id, rel) => path.join(instDir(id), mac('file\0' + id + '\0' +
 const tmpFile = (id, rel) => path.join(SYS, 'tmp', mac('tmp\0' + id + '\0' + rel.toLowerCase(), 24));
 const encSize = (plain) => plain + HEAD + TAG;
 
+// ---- ไฟล์ระหว่างโหลด: เข้ารหัสแบบ AES-CTR (เลื่อนตำแหน่งได้ → โหลดต่อจากที่ค้างได้) ไม่มี jar จริงบนดิสก์ ----
+const ctrTmp = (id, rel) => path.join(SYS, 'tmp', mac('ctr\0' + id + '\0' + rel.toLowerCase(), 24) + '.bin');
+const ctrIv = (id, rel) => crypto.createHash('sha256').update('ctriv\0' + id + '\0' + rel.toLowerCase()).digest().subarray(0, 16);
+function ctrAt(id, rel, offset = 0) {
+  const base = BigInt('0x' + ctrIv(id, rel).toString('hex'));
+  const ctr = (base + BigInt(Math.floor(offset / 16))) & ((1n << 128n) - 1n);
+  const c = crypto.createCipheriv('aes-256-ctr', key(), Buffer.from(ctr.toString(16).padStart(32, '0'), 'hex'));
+  if (offset % 16) c.update(Buffer.alloc(offset % 16));
+  return c;
+}
+async function ctrSha1(id, rel, file) {
+  const h = crypto.createHash('sha1');
+  await pipeline(fs.createReadStream(file), ctrAt(id, rel, 0), new Transform({ transform(c, _e, cb) { h.update(c); cb(); } }));
+  return h.digest('hex');
+}
+// แปลงไฟล์ CTR → ห้องนิรภัย (GCM) ตรง ๆ ในหน่วยความจำ/stream แล้วคืนข้อมูลมอด
+async function sealCtr(id, rel, src) {
+  await ensureSys();
+  const st = await fsp.stat(src);
+  const dest = vaultFile(id, rel);
+  await fsp.mkdir(path.dirname(dest), { recursive: true });
+  const iv = crypto.randomBytes(12);
+  const c = crypto.createCipheriv('aes-256-gcm', key(), iv);
+  const keep = st.size <= 160 * 1048576, parts = [];
+  let first = true;
+  const t = new Transform({
+    transform(chunk, _e, cb) { if (keep) parts.push(chunk); const h = first ? Buffer.concat([MAGIC, iv]) : null; first = false; const u = c.update(chunk); cb(null, h ? Buffer.concat([h, u]) : u); },
+    flush(cb) { if (first) this.push(Buffer.concat([MAGIC, iv])); this.push(c.final()); this.push(c.getAuthTag()); cb(); },
+  });
+  const tmp = dest + '.w';
+  await pipeline(fs.createReadStream(src), ctrAt(id, rel, 0), t, fs.createWriteStream(tmp));
+  await fsp.rename(tmp, dest);
+  await fsp.rm(src, { force: true });
+  return keep ? modInfo(Buffer.concat(parts)) : { ids: [] };
+}
+
 // เข้ารหัสไฟล์ plain → vault (ลบ plain ทิ้งถ้า removeSrc)
 async function seal(id, rel, src, removeSrc = true) {
   await ensureSys();
@@ -189,4 +225,4 @@ function modInfo(file) {
   return out;
 }
 
-module.exports = { seal, open, has, sha1Of, removeAll, remove, wipe, materialize, modInfo, tmpFile, vaultFile, encSize, ensureSys };
+module.exports = { ctrTmp, ctrAt, ctrSha1, sealCtr, seal, open, has, sha1Of, removeAll, remove, wipe, materialize, modInfo, tmpFile, vaultFile, encSize, ensureSys };

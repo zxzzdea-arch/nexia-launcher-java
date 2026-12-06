@@ -167,7 +167,11 @@ function setupUpdater() {
       if (upd.installNow && !games.size) setTimeout(() => autoUpdater.quitAndInstall(true, true), 900);
     });
     autoUpdater.on('error', (e) => { log('อัปเดตไม่สำเร็จ: ' + e.message, 'warn'); if (upd.state === 'downloading' || upd.installNow) sendUpd({ state: 'error', error: e.message }); });
-    const check = () => { if (['downloading', 'ready'].includes(upd.state)) return; autoUpdater.checkForUpdates().catch(() => {}); };
+    // ใช้เซิร์ฟเวอร์ที่เข้าถึงได้ (workers.dev หรือ nexiateam.site)
+    let feed = '';
+    const useFeed = async () => { const b = await mc.apiBase().catch(() => ''); if (b && b + '/dl/' !== feed) { feed = b + '/dl/'; autoUpdater.setFeedURL({ provider: 'generic', url: feed }); } };
+    updater.useFeed = useFeed;
+    const check = async () => { if (['downloading', 'ready'].includes(upd.state)) return; await useFeed(); autoUpdater.checkForUpdates().catch(() => {}); };
     check();
     setInterval(check, 30 * 60 * 1000);
   } catch {}
@@ -177,12 +181,12 @@ ipcMain.handle('updater:check', async () => {
   const current = app.getVersion();
   let latest = null, date = null, error = '';
   try {
-    const r = await fetch(require('./config').API_URL.replace(/\/+$/, '') + '/api/latest?t=' + Date.now(), { signal: AbortSignal.timeout(15000) });
+    const r = await fetch((await mc.apiBase(true)) + '/api/latest?t=' + Date.now(), { signal: AbortSignal.timeout(15000) });
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const j = await r.json(); latest = j.version || null; date = j.date || null;
   } catch (e) { error = 'เช็กเวอร์ชันล่าสุดไม่ได้: ' + e.message; }
   if (updater && !['downloading', 'ready'].includes(upd.state)) {
-    try { await updater.checkForUpdates(); } catch (e) { if (!error) error = e.message; }
+    try { await updater.useFeed?.(); await updater.checkForUpdates(); } catch (e) { if (!error) error = e.message; }
   }
   return { current, latest, date, newer: !!latest && newer(latest, current), packaged: app.isPackaged, error, state: upd };
 });
@@ -402,6 +406,58 @@ async function playCustom(id, sess, s, ctl, progress, L) {
   });
   custom.touch(id);
   attachGame(id, child, gameDir, s);
+}
+
+// ---------- ทดสอบการเชื่อมต่อ (หาว่าเน็ตบล็อกเว็บไหน) ----------
+ipcMain.handle('net:test', async () => {
+  const T = [
+    ['เซิร์ฟเวอร์ Nexia (หลัก)', 'https://nexia-launcher-api.zxzzdea.workers.dev/api/latest', true],
+    ['เซิร์ฟเวอร์ Nexia (สำรอง)', 'https://nexiateam.site/api/latest', true],
+    ['ล็อกอิน Microsoft', 'https://login.live.com/'],
+    ['Xbox Live', 'https://user.auth.xboxlive.com/'],
+    ['Minecraft (ข้อมูลเวอร์ชัน)', 'https://piston-meta.mojang.com/mc/game/version_manifest_v2.json', true],
+    ['Minecraft (libraries)', 'https://libraries.minecraft.net/'],
+    ['Minecraft (assets)', 'https://resources.download.minecraft.net/'],
+    ['Forge', 'https://maven.minecraftforge.net/'],
+    ['NeoForge', 'https://maven.neoforged.net/'],
+    ['Fabric', 'https://meta.fabricmc.net/v2/versions/loader', true],
+    ['Modrinth', 'https://api.modrinth.com/v2/', true],
+    ['Modrinth (ไฟล์)', 'https://cdn.modrinth.com/'],
+    ['Java (Adoptium)', 'https://api.adoptium.net/v3/info/available_releases', true],
+  ];
+  const one = async ([name, url, needOk]) => {
+    const t0 = Date.now();
+    try {
+      const r = await fetch(url, { signal: AbortSignal.timeout(10000), redirect: 'manual' });
+      await r.arrayBuffer().catch(() => {});
+      const ok = needOk ? r.ok : r.status < 500 || r.status === 503;
+      return { name, host: new URL(url).host, ok, ms: Date.now() - t0, err: ok ? '' : 'HTTP ' + r.status };
+    } catch (e) { return { name, host: new URL(url).host, ok: false, ms: Date.now() - t0, err: netReasonOf(e) }; }
+  };
+  const res = await Promise.all(T.map(one));
+  // ความเร็วโหลดจากเซิร์ฟเวอร์ Nexia (2 MB)
+  let speed = null;
+  try {
+    const b = await mc.apiBase(true);
+    const l = await (await fetch(b + '/api/latest?t=' + Date.now(), { signal: AbortSignal.timeout(10000) })).json();
+    if (l.exe) {
+      const t0 = Date.now();
+      const r = await fetch(`${b}/dl/${encodeURIComponent(l.exe)}`, { headers: { Range: 'bytes=0-2097151' }, signal: AbortSignal.timeout(30000) });
+      const n = (await r.arrayBuffer()).byteLength;
+      speed = { mbps: n / 1048576 / ((Date.now() - t0) / 1000), via: new URL(b).host };
+    }
+  } catch {}
+  for (const x of res) log(`[ทดสอบเน็ต] ${x.ok ? '✓' : '✗'} ${x.name} (${x.host}) ${x.ms}ms ${x.err}`, x.ok ? 'info' : 'warn');
+  if (speed) log(`[ทดสอบเน็ต] ความเร็วโหลดจาก ${speed.via}: ${speed.mbps.toFixed(2)} MB/s`);
+  return { res, speed, at: Date.now() };
+});
+function netReasonOf(e) {
+  const c = e?.cause?.code || e?.code || '';
+  if (e?.name === 'TimeoutError' || /timeout/i.test(e?.message)) return 'หมดเวลา (เน็ตช้าหรือถูกบล็อก)';
+  if (/ENOTFOUND|EAI_AGAIN/.test(c)) return 'หาเว็บไม่เจอ (DNS ถูกบล็อก?)';
+  if (/ECONNRESET|ECONNREFUSED/.test(c)) return 'ถูกตัดการเชื่อมต่อ (อาจถูกบล็อก)';
+  if (/CERT|SSL|TLS/i.test(c + (e?.message || ''))) return 'ใบรับรอง SSL ผิด (แอนตี้ไวรัส/เน็ตสแกน HTTPS?)';
+  return c || e?.message || 'ผิดพลาด';
 }
 
 // ---------- โปรแกรมกันไวรัส ----------

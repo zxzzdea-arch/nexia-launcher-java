@@ -228,6 +228,12 @@ async function route(req, env) {
     if (req.method === 'OPTIONS') return new Response(null, { headers: CORS });
     const url = new URL(req.url);
     const parts = url.pathname.replace(/\/+$/, '').split('/').filter(Boolean); // ['api', ...]
+    // เว็บพอร์ต lucidus.space (ดูตัวอย่างก่อนผูกโดเมนได้ที่ /lx/)
+    if (LX_HOSTS.includes(url.hostname)) return lucidus(req, env, url, parts, '');
+    if (parts[0] === 'lx') {
+      if (url.pathname === '/lx') return Response.redirect(url.origin + '/lx/' + url.search, 301);
+      return lucidus(req, env, url, parts.slice(1), '/lx');
+    }
     // GET /media/<instance>/<icon|banner> — รูปสาธารณะ (ไม่ต้องล็อกอิน)
     if (parts[0] === 'media' && req.method === 'GET') {
       const [, id, kind] = parts;
@@ -914,4 +920,117 @@ async function inviteFromReq(req, env) {
   const row = await env.DB.prepare('SELECT * FROM site_invites WHERE token = ? AND revoked = 0').bind(t).first();
   if (!row) await hitLimit(env, 'mf:' + ip, 20, 900);
   return row;
+}
+
+
+// ====================== lucidus.space — เว็บพอร์ตโฟลิโอ ======================
+// หน้าเว็บอยู่ใน R2 ที่ _lx/ (อัปด้วย workflow Deploy Web) · ข้อมูลเว็บเก็บใน D1 ตาราง lx_kv
+// แอดมิน: ตั้งรหัสผ่านครั้งแรกที่ /admin (เก็บเป็น PBKDF2) · ใช้ ADMIN_TOKEN ของ Nexia เข้าแทนได้เสมอ (กู้รหัส)
+const LX_HOSTS = ['lucidus.space', 'www.lucidus.space'];
+const LX_PREFIX = '_lx/';
+const LX_UP = /^[a-z0-9]{10,40}\.(png|jpe?g|webp|gif|mp4|webm)$/;
+const LX_TYPES = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif', 'video/mp4': 'mp4', 'video/webm': 'webm' };
+let lxReady = false;
+async function lxDb(env) {
+  if (lxReady) return;
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS lx_kv (k TEXT PRIMARY KEY, v TEXT NOT NULL, t INTEGER NOT NULL)').run();
+  lxReady = true;
+}
+const lxGet = async (env, k) => (await env.DB.prepare('SELECT v FROM lx_kv WHERE k = ?').bind(k).first())?.v ?? null;
+const lxSet = (env, k, v) => env.DB.prepare('INSERT OR REPLACE INTO lx_kv (k, v, t) VALUES (?, ?, ?)').bind(k, v, Date.now()).run();
+const b64 = (u8) => btoa(String.fromCharCode(...u8));
+const unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+async function lxHash(pass, salt) {
+  const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(pass), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: 100000 }, k, 256);
+  return b64(new Uint8Array(bits));
+}
+async function lxMakePass(pass) { const salt = crypto.getRandomValues(new Uint8Array(16)); return `pbkdf2$100000$${b64(salt)}$${await lxHash(pass, salt)}`; }
+async function lxCheckPass(pass, stored) {
+  const m = /^pbkdf2\$100000\$([^$]+)\$([^$]+)$/.exec(stored || ''); if (!m) return false;
+  return safeEqual(await lxHash(pass, unb64(m[1])), m[2]);
+}
+const LX_HOURS = 24 * 7;
+async function lxSessKey(env) { return (env.ADMIN_TOKEN || 'no-master') + '|' + ((await lxGet(env, 'pass')) || ''); } // เปลี่ยนรหัส = ทุกเครื่องหลุด
+async function lxToken(env) { const exp = Date.now() + LX_HOURS * 3600e3; return `lx1.${exp}.${await hmacHex(await lxSessKey(env), 'lx-session:' + exp)}`; }
+async function lxAuthed(req, env) {
+  const t = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/, '');
+  const m = /^lx1\.(\d{13})\.([0-9a-f]{64})$/.exec(t);
+  if (!m || Number(m[1]) < Date.now() || Number(m[1]) > Date.now() + LX_HOURS * 3600e3 + 60e3) return false;
+  return safeEqual(m[2], await hmacHex(await lxSessKey(env), 'lx-session:' + m[1]));
+}
+const lxPassOk = (p) => typeof p === 'string' && p.length >= 8 && p.length <= 128;
+
+async function lucidus(req, env, url, p, base) {
+  const m = req.method;
+  if (p[0] === 'api') {
+    await lxDb(env);
+    const ip = clientIp(req);
+    const a = p[1];
+    if (a === 'site' && m === 'GET') {
+      const v = await lxGet(env, 'site');
+      return new Response(v || 'null', { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache' } });
+    }
+    if (a === 'auth' && m === 'GET') return json({ hasPassword: !!(await lxGet(env, 'pass')) });
+    if ((a === 'login' || a === 'setup') && m === 'POST') {
+      if (await isLimited(env, 'lxf:' + ip, 8)) return err('ลองผิดหลายครั้งเกินไป — รอ 15 นาทีแล้วลองใหม่', 429);
+      const body = await req.json().catch(() => ({}));
+      const stored = await lxGet(env, 'pass');
+      if (a === 'setup') {
+        if (stored) return err('ตั้งรหัสผ่านไปแล้ว — ใช้หน้าเข้าสู่ระบบ', 409);
+        if (!lxPassOk(body.password)) return err('รหัสผ่านต้องยาว 8–128 ตัว');
+        await hitLimit(env, 'lxf:' + ip, 8, 900);
+        await lxSet(env, 'pass', await lxMakePass(body.password));
+        return json({ token: await lxToken(env) });
+      }
+      const pw = String(body.password || '');
+      const ok = (stored && await lxCheckPass(pw, stored)) || (env.ADMIN_TOKEN && safeEqual(pw, env.ADMIN_TOKEN));
+      if (!ok) { await hitLimit(env, 'lxf:' + ip, 8, 900); return err('รหัสผ่านไม่ถูกต้อง', 401); }
+      return json({ token: await lxToken(env) });
+    }
+    if (!(await lxAuthed(req, env))) return err('กรุณาเข้าสู่ระบบใหม่', 401);
+    if (a === 'site' && m === 'PUT') {
+      const txt = await req.text();
+      if (txt.length > 900000) return err('ข้อมูลใหญ่เกินไป');
+      let d; try { d = JSON.parse(txt); } catch { return err('ข้อมูลไม่ถูกต้อง'); }
+      if (!d || typeof d !== 'object' || Array.isArray(d)) return err('ข้อมูลไม่ถูกต้อง');
+      d.updated = Date.now();
+      await lxSet(env, 'site', JSON.stringify(d));
+      return json({ ok: true, updated: d.updated });
+    }
+    if (a === 'password' && m === 'POST') {
+      const body = await req.json().catch(() => ({}));
+      if (!lxPassOk(body.password)) return err('รหัสผ่านต้องยาว 8–128 ตัว');
+      await lxSet(env, 'pass', await lxMakePass(body.password));
+      return json({ token: await lxToken(env) });
+    }
+    if (a === 'upload' && m === 'POST') {
+      const type = (req.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase();
+      const ext = LX_TYPES[type];
+      if (!ext) return err('รองรับเฉพาะ PNG / JPG / WebP / GIF / MP4 / WebM');
+      const len = Number(req.headers.get('Content-Length') || 0);
+      const max = type.startsWith('video/') ? 95 * 1048576 : 15 * 1048576;
+      if (len > max) return err(`ไฟล์ใหญ่เกิน ${max / 1048576} MB`);
+      const buf = new Uint8Array(await req.arrayBuffer());
+      if (!buf.length || buf.length > max) return err(`ไฟล์ใหญ่เกิน ${max / 1048576} MB`);
+      if (!sniffOk(type === 'video/webm' ? 'video/webm' : type, buf)) return err('ไฟล์ไม่ตรงกับนามสกุล');
+      const name = [...crypto.getRandomValues(new Uint8Array(12))].map((b) => b.toString(16).padStart(2, '0')).join('') + '.' + ext;
+      await env.FILES.put(LX_PREFIX + 'u/' + name, buf, { httpMetadata: { contentType: type, cacheControl: 'public, max-age=31536000, immutable' } });
+      return json({ url: 'u/' + name, size: buf.length });
+    }
+    return err('not found', 404);
+  }
+  if (m !== 'GET' && m !== 'HEAD') return err('method not allowed', 405);
+  // ไฟล์ที่อัปโหลดจากแอดมิน
+  if (p[0] === 'u') {
+    if (p.length !== 2 || !LX_UP.test(p[1])) return err('not found', 404);
+    return serveR2File(req, env, LX_PREFIX + 'u/' + p[1], { cacheSeconds: 31536000 });
+  }
+  const rel = p.join('/');
+  if (rel === 'admin' || rel === 'admin.html') return serveHtml(env, LX_PREFIX + 'admin.html');
+  if (/\.(js|css|png|jpe?g|webp|gif|svg|ico|woff2?|txt|xml|webmanifest)$/i.test(rel) && !rel.includes('..')) {
+    if (!(await env.FILES.head(LX_PREFIX + rel))) return err('not found', 404);
+    return serveR2File(req, env, LX_PREFIX + rel, { cacheSeconds: 300 });
+  }
+  return serveHtml(env, LX_PREFIX + 'index.html');
 }

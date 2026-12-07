@@ -362,10 +362,10 @@ async function admin(req, env, url, p) {
   const m = req.method;
   const now = Date.now();
 
-  // อัปโหลดไฟล์เว็บ/ไฟล์ติดตั้งไป R2 (ใช้โดย build workflow) — path ต้องขึ้นต้น _web/ หรือ _rel/
+  // อัปโหลดไฟล์เว็บ/ไฟล์ติดตั้งไป R2 (ใช้โดย build workflow) — path ต้องขึ้นต้น _web/, _rel/ หรือ _lx/ (เว็บ lucidus)
   if (p[0] === 'put') {
     const raw = cleanPath(url.searchParams.get('path'));
-    if (!raw || !(raw.startsWith(WEB_PREFIX) || raw.startsWith(REL_PREFIX))) return err('path ต้องขึ้นต้นด้วย _web/ หรือ _rel/');
+    if (!raw || !(raw.startsWith(WEB_PREFIX) || raw.startsWith(REL_PREFIX) || (raw.startsWith(LX_PREFIX) && !raw.startsWith(LX_PREFIX + 'u/')))) return err('path ต้องขึ้นต้นด้วย _web/, _rel/ หรือ _lx/');
     if (m === 'DELETE') { await env.FILES.delete(raw); return json({ ok: true }); }
     if (m !== 'PUT') return err('method not allowed', 405);
     const len = Number(req.headers.get('Content-Length') || 0);

@@ -926,7 +926,8 @@ async function inviteFromReq(req, env) {
 // ====================== lucidus.space — เว็บพอร์ตโฟลิโอ ======================
 // หน้าเว็บอยู่ใน R2 ที่ _lx/ (อัปด้วย workflow Deploy Web) · ข้อมูลเว็บเก็บใน D1 ตาราง lx_kv
 // แอดมิน: ตั้งรหัสผ่านครั้งแรกที่ /admin (เก็บเป็น PBKDF2) · ใช้ ADMIN_TOKEN ของ Nexia เข้าแทนได้เสมอ (กู้รหัส)
-const LX_HOSTS = ['lucidus.space', 'www.lucidus.space'];
+const LX_HOSTS = ['lucidus.space', 'www.lucidus.space', 'backend.lucidus.space'];
+const LX_BACKEND = 'backend.lucidus.space';   // หลังบ้าน (แอดมิน)
 const LX_PREFIX = '_lx/';
 const LX_UP = /^[a-z0-9]{10,40}\.(png|jpe?g|webp|gif|mp4|webm)$/;
 const LX_TYPES = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif', 'video/mp4': 'mp4', 'video/webm': 'webm' };
@@ -1027,10 +1028,17 @@ async function lucidus(req, env, url, p, base) {
     return serveR2File(req, env, LX_PREFIX + 'u/' + p[1], { cacheSeconds: 31536000 });
   }
   const rel = p.join('/');
-  if (rel === 'admin' || rel === 'admin.html') return serveHtml(env, LX_PREFIX + 'admin.html');
+  const back = url.hostname === LX_BACKEND;
   if (/\.(js|css|png|jpe?g|webp|gif|svg|ico|woff2?|txt|xml|webmanifest)$/i.test(rel) && !rel.includes('..')) {
-    if (!(await env.FILES.head(LX_PREFIX + rel))) return err('not found', 404);
-    return serveR2File(req, env, LX_PREFIX + rel, { cacheSeconds: 300 });
+    // ไฟล์ประกอบ: หาเต็ม path ก่อน ไม่เจอค่อยใช้ชื่อไฟล์ (เช่น /admin/projects/default.js → default.js)
+    let key = LX_PREFIX + rel;
+    if (!(await env.FILES.head(key))) { key = LX_PREFIX + p[p.length - 1]; if (!(await env.FILES.head(key))) return err('not found', 404); }
+    return serveR2File(req, env, key, { cacheSeconds: 300 });
+  }
+  if (back) return serveHtml(env, LX_PREFIX + 'admin.html');                          // backend.lucidus.space/อะไรก็ได้ = หลังบ้าน
+  if (p[0] === 'admin') {
+    if (!base) return Response.redirect('https://' + LX_BACKEND + '/' + p.slice(1).join('/'), 302); // lucidus.space/admin → backend.
+    return serveHtml(env, LX_PREFIX + 'admin.html');                                  // ตัวอย่าง /lx/admin
   }
   return serveHtml(env, LX_PREFIX + 'index.html');
 }

@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>แอดมิน · Lucidus</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=Space+Grotesk:wght@500;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%2303050b'/%3E%3Cpath d='M22 14v36h22' fill='none' stroke='%233d7bff' stroke-width='7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<style>
+:root{--bg:#04060d;--side:#060a16;--card:#0a1020;--card2:#0e1529;--line:#18213d;--line2:#243154;--text:#e8eeff;--mute:#8b97b8;--dim:#5b6687;--a:#3d7bff;--a2:#22d3ee;--bad:#ff6b6b;--ok:#34d399;--th:'IBM Plex Sans Thai',system-ui,sans-serif;--en:'Space Grotesk','IBM Plex Sans Thai',sans-serif;--mono:'JetBrains Mono',monospace;--ease:cubic-bezier(.22,1,.36,1)}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:var(--th);background:var(--bg);color:var(--text);font-size:14.5px;line-height:1.6;-webkit-font-smoothing:antialiased}
+button,input,textarea,select{font:inherit;color:inherit}
+button{cursor:pointer;background:none;border:0}
+a{color:inherit}
+.hide{display:none!important}
+::-webkit-scrollbar{width:10px}::-webkit-scrollbar-thumb{background:#1a2442;border-radius:10px;border:3px solid var(--bg)}
+
+/* login */
+.gate{min-height:100vh;display:grid;place-items:center;padding:24px;background:radial-gradient(ellipse at 30% 10%,rgba(61,123,255,.22),transparent 55%),radial-gradient(ellipse at 90% 90%,rgba(34,211,238,.12),transparent 50%),var(--bg)}
+.gbox{width:min(400px,100%);padding:34px 30px 30px;border-radius:24px;background:rgba(10,16,32,.8);border:1px solid var(--line2);backdrop-filter:blur(16px);box-shadow:0 40px 90px -30px #000}
+.gbox .mk{width:52px;height:52px;border-radius:15px;display:grid;place-items:center;background:linear-gradient(135deg,rgba(61,123,255,.3),rgba(34,211,238,.12));border:1px solid var(--line2);margin-bottom:18px}
+.gbox .mk svg{width:22px;height:22px}
+.gbox h1{font-family:var(--en);font-size:24px}
+.gbox p{color:var(--mute);font-size:13.5px;margin:4px 0 20px}
+.gerr{color:var(--bad);font-size:13px;min-height:20px;margin-top:8px}
+
+/* fields */
+label.l{display:block;font-size:12.5px;color:var(--mute);margin:14px 0 6px;font-weight:500}
+label.l small{color:var(--dim);font-weight:400}
+.in,textarea.in,select.in{width:100%;height:42px;padding:0 13px;border-radius:11px;background:#070b18;border:1px solid var(--line2);outline:0;transition:border-color .2s,box-shadow .2s}
+textarea.in{height:auto;min-height:96px;padding:10px 13px;resize:vertical;line-height:1.7}
+.in:focus{border-color:var(--a);box-shadow:0 0 0 3px rgba(61,123,255,.18)}
+input[type=color].in{padding:4px;width:64px;cursor:pointer}
+input[type=range]{width:100%;accent-color:var(--a)}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}
+.row3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:0 14px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:40px;padding:0 16px;border-radius:11px;border:1px solid var(--line2);background:#0b1124;font-weight:500;transition:.2s;white-space:nowrap}
+.btn:hover{border-color:#34477a;background:#0f1730}
+.btn.pri{border:0;background:linear-gradient(135deg,var(--a),#2b62e0);color:#fff;box-shadow:0 8px 24px -8px rgba(61,123,255,.8)}
+.btn.pri:hover{filter:brightness(1.1)}
+.btn.sm{height:32px;padding:0 11px;font-size:13px;border-radius:9px}
+.btn.ic{width:32px;padding:0}
+.btn.bad{color:#ff9a9a}.btn.bad:hover{border-color:#ff6b6b66;background:#ff6b6b14}
+.btn:disabled{opacity:.5;cursor:default}
+.btn svg{width:15px;height:15px}
+.tg{display:inline-flex;align-items:center;gap:10px;cursor:pointer;margin-top:12px;font-size:14px}
+.tg input{appearance:none;width:40px;height:23px;border-radius:99px;background:#1a2340;position:relative;transition:.25s;cursor:pointer;flex:none}
+.tg input::after{content:"";position:absolute;left:3px;top:3px;width:17px;height:17px;border-radius:50%;background:#fff;transition:.25s var(--ease)}
+.tg input:checked{background:var(--a)}.tg input:checked::after{left:20px}
+
+/* layout */
+.app{display:grid;grid-template-columns:250px 1fr;min-height:100vh}
+aside{position:sticky;top:0;height:100vh;background:var(--side);border-right:1px solid var(--line);padding:20px 14px;display:flex;flex-direction:column;gap:4px;overflow:auto}
+.logo{display:flex;align-items:center;gap:10px;font-family:var(--en);font-weight:700;letter-spacing:.2em;padding:4px 10px 18px}
+.logo i{width:30px;height:30px;border-radius:9px;display:grid;place-items:center;background:linear-gradient(135deg,rgba(61,123,255,.3),rgba(34,211,238,.1));border:1px solid var(--line2);font-style:normal}
+.logo i svg{width:14px;height:14px}
+.logo small{display:block;font-family:var(--mono);font-size:10px;letter-spacing:.1em;color:var(--dim);font-weight:400}
+.tab{display:flex;align-items:center;gap:11px;padding:10px 12px;border-radius:11px;color:var(--mute);text-align:left;transition:.2s;font-size:14px}
+.tab:hover{background:#0b1224;color:var(--text)}
+.tab.on{background:linear-gradient(90deg,rgba(61,123,255,.18),rgba(61,123,255,.04));color:#fff;box-shadow:inset 2px 0 0 var(--a)}
+.tab svg{width:17px;height:17px;flex:none;opacity:.8}
+aside .sp{flex:1}
+a.tab{text-decoration:none}
+.main{min-width:0}
+.top{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:10px;height:64px;padding:0 28px;background:rgba(4,6,13,.82);backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
+.top h2{font-size:18px;font-weight:600;margin-right:auto}
+.dirty{font-size:12.5px;color:#fbbf24;display:flex;align-items:center;gap:6px}
+.dirty::before{content:"";width:7px;height:7px;border-radius:50%;background:#fbbf24;box-shadow:0 0 10px #fbbf24}
+.saved{font-size:12.5px;color:var(--ok)}
+.content{padding:28px;max-width:980px}
+.panel{display:none;animation:pin .35s var(--ease)}
+.panel.on{display:block}
+@keyframes pin{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.card{padding:22px;border-radius:18px;background:var(--card);border:1px solid var(--line);margin-bottom:18px}
+.card>h3{font-size:15.5px;display:flex;align-items:center;justify-content:space-between;gap:10px}
+.card>h3+label.l,.card>h3+.hint{margin-top:10px}
+.hint{color:var(--dim);font-size:12.5px;margin-top:6px}
+
+/* list editor */
+.li{border:1px solid var(--line2);border-radius:14px;background:var(--card2);margin-top:12px;overflow:hidden;transition:border-color .2s}
+.li.open{border-color:#30427a}
+.lh{display:flex;align-items:center;gap:10px;padding:10px 12px;cursor:pointer;user-select:none}
+.lh .th{width:46px;height:30px;border-radius:7px;background:#0a1024 center/cover;border:1px solid var(--line);flex:none}
+.lh b{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:500}
+.lh b small{color:var(--dim);font-weight:400;margin-left:8px}
+.lh .ctl{display:flex;gap:4px}
+.lh .chev{width:16px;height:16px;transition:transform .3s;opacity:.6}
+.li.open .chev{transform:rotate(180deg)}
+.lb{display:none;padding:2px 16px 16px;border-top:1px solid var(--line)}
+.li.open .lb{display:block}
+.addBtn{margin-top:12px;width:100%;height:44px;border:1px dashed var(--line2);border-radius:12px;color:var(--mute);transition:.2s}
+.addBtn:hover{border-color:var(--a);color:#fff;background:rgba(61,123,255,.06)}
+
+/* media */
+.med{display:flex;gap:12px;align-items:stretch}
+.med .pv{width:150px;aspect-ratio:16/10;border-radius:11px;background:#070b18 center/cover;border:1px solid var(--line2);flex:none;overflow:hidden;display:grid;place-items:center;color:var(--dim);font-size:11.5px;position:relative}
+.med .pv.sq{width:96px;aspect-ratio:1}
+.med .pv video,.med .pv img{width:100%;height:100%;object-fit:cover}
+.med .r{flex:1;min-width:0;display:flex;flex-direction:column;gap:8px}
+.med .acts{display:flex;gap:6px;flex-wrap:wrap}
+.prog{height:4px;border-radius:4px;background:#121a33;overflow:hidden}.prog i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--a),var(--a2));transition:width .2s}
+.chips{display:flex;flex-wrap:wrap;gap:6px;padding:6px;min-height:42px;border-radius:11px;background:#070b18;border:1px solid var(--line2)}
+.chips span{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 6px 0 10px;border-radius:8px;background:rgba(61,123,255,.14);border:1px solid rgba(61,123,255,.3);font-size:12.5px}
+.chips span button{width:18px;height:18px;border-radius:5px;display:grid;place-items:center;color:var(--mute)}
+.chips span button:hover{background:#ff6b6b30;color:#fff}
+.chips input{flex:1;min-width:120px;border:0;outline:0;background:none;height:28px;padding:0 6px}
+.gal{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.gal .g{position:relative;width:110px;aspect-ratio:16/10;border-radius:9px;overflow:hidden;border:1px solid var(--line2);background:#070b18}
+.gal .g img,.gal .g video{width:100%;height:100%;object-fit:cover}
+.gal .g button{position:absolute;right:4px;top:4px;width:22px;height:22px;border-radius:6px;background:#000a;color:#fff;font-size:11px}
+.toast{position:fixed;right:22px;bottom:22px;z-index:99;padding:12px 16px;border-radius:13px;background:#0e1630;border:1px solid var(--line2);box-shadow:0 20px 50px -20px #000;transform:translateY(20px);opacity:0;transition:.35s var(--ease);max-width:380px}
+.toast.on{transform:none;opacity:1}.toast.bad{border-color:#ff6b6b66;color:#ffb4b4}
+.burger{display:none}
+@media (max-width:860px){
+  .app{grid-template-columns:1fr}
+  aside{position:fixed;inset:0 auto 0 0;width:260px;z-index:40;transform:translateX(-105%);transition:transform .35s var(--ease)}
+  .app.nav aside{transform:none;box-shadow:30px 0 80px #000}
+  .burger{display:inline-flex}
+  .content{padding:18px}.top{padding:0 14px}
+  .row2,.row3{grid-template-columns:1fr}
+  .med{flex-direction:column}.med .pv{width:100%}
+}
+</style>
+</head>
+<body>
+<div class="gate" id="gate">
+  <div class="gbox">
+    <div class="mk"><svg viewBox="0 0 24 24" fill="none" stroke="#9cc0ff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></div>
+    <h1 id="gTitle">เข้าสู่ระบบแอดมิน</h1>
+    <p id="gDesc">ใส่รหัสผ่านเพื่อแก้ไขเว็บ</p>
+    <form id="gForm">
+      <input class="in" type="password" id="gPass" placeholder="รหัสผ่าน" autocomplete="current-password" required>
+      <input class="in hide" type="password" id="gPass2" placeholder="พิมพ์รหัสผ่านอีกครั้ง" autocomplete="new-password" style="margin-top:10px">
+      <div class="gerr" id="gErr"></div>
+      <button class="btn pri" style="width:100%;height:46px;margin-top:6px" id="gBtn">เข้าสู่ระบบ</button>
+    </form>
+  </div>
+</div>
+
+<div class="app hide" id="app">
+  <aside id="side">
+    <div class="logo"><i><svg viewBox="0 0 24 24" fill="none" stroke="#9cc0ff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M8 4v16h10"/></svg></i><div>LUCIDUS<small>ADMIN PANEL</small></div></div>
+    <div id="tabs"></div>
+    <div class="sp"></div>
+    <a class="tab" id="viewSite" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M9 7h8v8"/></svg>ดูหน้าเว็บ</a>
+    <button class="tab" id="logout"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l-5-5 5-5M5 12h11"/></svg>ออกจากระบบ</button>
+  </aside>
+  <div class="main">
+    <div class="top">
+      <button class="btn ic burger" id="burger"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+      <h2 id="pTitle"></h2>
+      <span class="dirty hide" id="dirty">ยังไม่ได้บันทึก</span><span class="saved hide" id="saved">บันทึกแล้ว ✓</span>
+      <button class="btn" id="resetBtn" title="ยกเลิกการแก้ที่ยังไม่บันทึก">ย้อนกลับ</button>
+      <button class="btn pri" id="saveBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg>บันทึก</button>
+    </div>
+    <div class="content" id="content"></div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+<input type="file" id="fileIn" hidden>
+
+<script src="default.js"></script>
+<script>
+(() => {
+  'use strict';
+  const B = /^\/lx(\/|$)/.test(location.pathname) ? '/lx' : '';
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const media = (u) => !u ? '' : /^u\//.test(u) ? `${B}/${u}` : /^https:\/\//.test(u) ? u : '';
+  const isVid = (u) => /\.(mp4|webm)(\?|$)/i.test(u || '');
+  const clone = (o) => JSON.parse(JSON.stringify(o));
+  const uid = () => 'x' + Math.random().toString(36).slice(2, 9);
+  const merge = (d, s) => { if (!s || typeof s !== 'object' || Array.isArray(s)) return s ?? d; const o = { ...d }; for (const k of Object.keys(s)) o[k] = d && typeof d[k] === 'object' && !Array.isArray(d[k]) ? merge(d[k], s[k]) : s[k]; return o; };
+  let TOKEN = localStorage.getItem('lx_token') || '';
+  let D = null, SAVED = '';
+  $('viewSite').href = B + '/';
+
+  // ---------- api ----------
+  async function api(path, opt = {}) {
+    const r = await fetch(`${B}/api/${path}`, { ...opt, headers: { ...(opt.headers || {}), ...(TOKEN ? { Authorization: 'Bearer ' + TOKEN } : {}) } });
+    const j = await r.json().catch(() => ({}));
+    if (r.status === 401 && path !== 'login') { logout('หมดเวลาเข้าสู่ระบบ — กรุณาเข้าใหม่'); throw new Error('กรุณาเข้าสู่ระบบใหม่'); }
+    if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status);
+    return j;
+  }
+  let toastT = 0;
+  function toast(t, bad) { const el = $('toast'); el.textContent = t; el.className = 'toast on' + (bad ? ' bad' : ''); clearTimeout(toastT); toastT = setTimeout(() => (el.className = 'toast'), 2800); }
+
+  // ---------- login ----------
+  let mode = 'login';
+  async function gate(msg) {
+    $('app').classList.add('hide'); $('gate').classList.remove('hide');
+    $('gErr').textContent = msg || '';
+    try { const a = await api('auth'); mode = a.hasPassword ? 'login' : 'setup'; } catch { mode = 'login'; }
+    const s = mode === 'setup';
+    $('gTitle').textContent = s ? 'ตั้งรหัสผ่านแอดมิน' : 'เข้าสู่ระบบแอดมิน';
+    $('gDesc').textContent = s ? 'ครั้งแรก — ตั้งรหัสผ่าน (อย่างน้อย 8 ตัว) ไว้ใช้เข้าหน้านี้' : 'ใส่รหัสผ่านเพื่อแก้ไขเว็บ';
+    $('gPass2').classList.toggle('hide', !s); $('gPass').autocomplete = s ? 'new-password' : 'current-password';
+    $('gBtn').textContent = s ? 'ตั้งรหัสผ่านและเข้าใช้งาน' : 'เข้าสู่ระบบ';
+    setTimeout(() => $('gPass').focus(), 50);
+  }
+  $('gForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const p = $('gPass').value;
+    if (mode === 'setup' && p !== $('gPass2').value) { $('gErr').textContent = 'รหัสผ่านสองช่องไม่ตรงกัน'; return; }
+    $('gBtn').disabled = true; $('gErr').textContent = '';
+    try {
+      const r = await api(mode, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: p }) });
+      TOKEN = r.token; localStorage.setItem('lx_token', TOKEN); $('gPass').value = $('gPass2').value = '';
+      await boot();
+    } catch (e2) { $('gErr').textContent = e2.message; }
+    finally { $('gBtn').disabled = false; }
+  });
+  function logout(msg) { TOKEN = ''; localStorage.removeItem('lx_token'); gate(msg); }
+  $('logout').onclick = () => { if (dirty() && !confirm('ยังไม่ได้บันทึก ออกเลยไหม?')) return; logout(); };
+
+  // ---------- data ----------
+  async function boot() {
+    let saved = null;
+    try { const r = await fetch(`${B}/api/site`, { cache: 'no-store' }); saved = r.ok ? await r.json() : null; } catch {}
+    D = merge(clone(window.LX_DEFAULT), saved || {});
+    (D.projects || []).forEach((p) => { if (!p.id) p.id = uid(); });
+    SAVED = JSON.stringify(D);
+    $('gate').classList.add('hide'); $('app').classList.remove('hide');
+    buildTabs(); show(location.hash.slice(1) || 'profile');
+    if (!saved) toast('ยังไม่เคยบันทึก — ตอนนี้แสดงข้อมูลตัวอย่าง แก้แล้วกดบันทึกได้เลย');
+  }
+  const dirty = () => D && JSON.stringify(D) !== SAVED;
+  function mark() { const d = dirty(); $('dirty').classList.toggle('hide', !d); $('saved').classList.add('hide'); }
+  async function save() {
+    if (!D) return;
+    const b = $('saveBtn'); b.disabled = true;
+    try { await api('site', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(D) }); SAVED = JSON.stringify(D); mark(); $('saved').classList.remove('hide'); toast('บันทึกแล้ว — หน้าเว็บอัปเดตทันที'); }
+    catch (e) { toast(e.message, true); }
+    finally { b.disabled = false; }
+  }
+  $('saveBtn').onclick = save;
+  $('resetBtn').onclick = () => { if (!dirty()) return toast('ไม่มีอะไรเปลี่ยน'); if (!confirm('ย้อนกลับไปเป็นข้อมูลที่บันทึกล่าสุด?')) return; D = JSON.parse(SAVED); show(cur); mark(); };
+  document.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(); } });
+  addEventListener('beforeunload', (e) => { if (dirty()) { e.preventDefault(); e.returnValue = ''; } });
+
+  // path helpers
+  const getP = (o, p) => p.split('.').reduce((a, k) => (a == null ? a : a[k]), o);
+  const setP = (o, p, v) => { const ks = p.split('.'); let a = o; ks.slice(0, -1).forEach((k) => { if (a[k] == null) a[k] = {}; a = a[k]; }); a[ks.at(-1)] = v; };
+
+  // ---------- field builders (ทุกช่องผูกกับ D ตรง ๆ) ----------
+  function h(html) { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; }
+  function field(obj, key, label, type = 'text', o = {}) {
+    const w = document.createElement('div');
+    const id = uid();
+    if (type === 'toggle') {
+      w.append(h(`<label class="tg"><input type="checkbox" id="${id}"><span>${esc(label)}</span></label>`));
+      const i = w.querySelector('input'); i.checked = !!obj[key]; i.onchange = () => { obj[key] = i.checked; mark(); o.onChange?.(); };
+      return w;
+    }
+    w.append(h(`<label class="l" for="${id}">${esc(label)}${o.hint ? ` <small>· ${esc(o.hint)}</small>` : ''}</label>`));
+    let i;
+    if (type === 'textarea') i = h(`<textarea class="in" id="${id}" rows="${o.rows || 4}"></textarea>`);
+    else if (type === 'select') i = h(`<select class="in" id="${id}">${o.options.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('')}</select>`);
+    else if (type === 'range') { i = h(`<input type="range" id="${id}" min="${o.min}" max="${o.max}" step="${o.step}">`); }
+    else i = h(`<input class="in" id="${id}" type="${type}" ${o.ph ? `placeholder="${esc(o.ph)}"` : ''}>`);
+    i.value = obj[key] ?? (type === 'range' ? o.min : '');
+    const upd = () => { obj[key] = type === 'range' ? +i.value : i.value; mark(); o.onChange?.(i.value); };
+    i.addEventListener('input', upd); i.addEventListener('change', upd);
+    w.append(i);
+    return w;
+  }
+  function chips(obj, key, label, ph) {
+    const w = h(`<div><label class="l">${esc(label)} <small>· พิมพ์แล้วกด Enter</small></label><div class="chips"></div></div>`);
+    const box = w.querySelector('.chips');
+    const draw = () => {
+      const arr = obj[key] || (obj[key] = []);
+      box.innerHTML = arr.map((t, i) => `<span>${esc(t)}<button data-i="${i}" title="ลบ">✕</button></span>`).join('') + `<input placeholder="${esc(ph || 'เพิ่ม…')}">`;
+      const inp = box.querySelector('input');
+      inp.onkeydown = (e) => {
+        if ((e.key === 'Enter' || e.key === ',') && inp.value.trim()) { e.preventDefault(); arr.push(inp.value.trim()); mark(); draw(); box.querySelector('input').focus(); }
+        else if (e.key === 'Backspace' && !inp.value && arr.length) { arr.pop(); mark(); draw(); box.querySelector('input').focus(); }
+      };
+      box.querySelectorAll('[data-i]').forEach((b) => (b.onclick = () => { arr.splice(+b.dataset.i, 1); mark(); draw(); }));
+    };
+    draw(); return w;
+  }
+  // อัปโหลดไฟล์
+  function pick(accept) { return new Promise((res) => { const f = $('fileIn'); f.value = ''; f.accept = accept; f.onchange = () => res(f.files[0] || null); f.click(); }); }
+  function upload(file, onProg) {
+    return new Promise((res, rej) => {
+      const x = new XMLHttpRequest();
+      x.open('POST', `${B}/api/upload`); x.setRequestHeader('Authorization', 'Bearer ' + TOKEN); x.setRequestHeader('Content-Type', file.type);
+      x.upload.onprogress = (e) => e.lengthComputable && onProg?.(e.loaded / e.total);
+      x.onload = () => { let j = {}; try { j = JSON.parse(x.responseText); } catch {} if (x.status === 401) { logout('หมดเวลาเข้าสู่ระบบ'); return rej(new Error('กรุณาเข้าใหม่')); } x.status < 300 ? res(j) : rej(new Error(j.error || 'อัปโหลดไม่สำเร็จ')); };
+      x.onerror = () => rej(new Error('อัปโหลดไม่สำเร็จ — เช็กเน็ต'));
+      x.send(file);
+    });
+  }
+  function mediaField(obj, key, label, o = {}) {
+    const accept = o.video ? 'image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm' : 'image/png,image/jpeg,image/webp,image/gif';
+    const w = h(`<div><label class="l">${esc(label)}${o.hint ? ` <small>· ${esc(o.hint)}</small>` : ''}</label>
+      <div class="med"><div class="pv ${o.square ? 'sq' : ''}"></div><div class="r">
+        <input class="in" placeholder="วางลิงก์ https://… หรือกดอัปโหลด">
+        <div class="acts"><button class="btn sm up"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4m-5 5 5-5 5 5M5 20h14"/></svg>อัปโหลด${o.video ? 'รูป/คลิป' : 'รูป'}</button><button class="btn sm bad clr">ลบ</button></div>
+        <div class="prog hide"><i></i></div></div></div></div>`);
+    const pv = w.querySelector('.pv'), inp = w.querySelector('input'), pr = w.querySelector('.prog');
+    const draw = () => {
+      const u = media(obj[key]); inp.value = obj[key] || '';
+      pv.innerHTML = !u ? 'ไม่มี' : isVid(u) ? `<video src="${esc(u)}" muted loop autoplay playsinline></video>` : `<img src="${esc(u)}" alt="">`;
+    };
+    inp.oninput = () => { obj[key] = inp.value.trim(); mark(); clearTimeout(inp._t); inp._t = setTimeout(draw, 500); o.onChange?.(); };
+    w.querySelector('.clr').onclick = () => { obj[key] = ''; mark(); draw(); o.onChange?.(); };
+    w.querySelector('.up').onclick = async () => {
+      const f = await pick(accept); if (!f) return;
+      const max = f.type.startsWith('video/') ? 95 : 15;
+      if (f.size > max * 1048576) return toast(`ไฟล์ใหญ่เกิน ${max} MB`, true);
+      pr.classList.remove('hide'); pr.firstChild.style.width = '0';
+      try { const r = await upload(f, (p) => (pr.firstChild.style.width = p * 100 + '%')); obj[key] = r.url; mark(); draw(); o.onChange?.(); toast('อัปโหลดแล้ว — อย่าลืมกดบันทึก'); }
+      catch (e) { toast(e.message, true); }
+      finally { setTimeout(() => pr.classList.add('hide'), 400); }
+    };
+    draw(); return w;
+  }
+  function gallery(obj, key, label) {
+    const w = h(`<div><label class="l">${esc(label)} <small>· รูป/คลิปเพิ่มเติมในหน้ารายละเอียด</small></label><div class="gal"></div><button class="btn sm" style="margin-top:8px">+ อัปโหลดเพิ่ม</button><div class="prog hide" style="margin-top:8px"><i></i></div></div>`);
+    const g = w.querySelector('.gal'), pr = w.querySelector('.prog');
+    const draw = () => {
+      const arr = obj[key] || (obj[key] = []);
+      g.innerHTML = arr.map((u, i) => `<div class="g">${isVid(u) ? `<video src="${esc(media(u))}" muted></video>` : `<img src="${esc(media(u))}" alt="">`}<button data-i="${i}">✕</button></div>`).join('');
+      g.querySelectorAll('[data-i]').forEach((b) => (b.onclick = () => { arr.splice(+b.dataset.i, 1); mark(); draw(); }));
+    };
+    w.querySelector('button.btn').onclick = async () => {
+      const f = await pick('image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm'); if (!f) return;
+      pr.classList.remove('hide');
+      try { const r = await upload(f, (p) => (pr.firstChild.style.width = p * 100 + '%')); (obj[key] || (obj[key] = [])).push(r.url); mark(); draw(); }
+      catch (e) { toast(e.message, true); } finally { setTimeout(() => pr.classList.add('hide'), 400); }
+    };
+    draw(); return w;
+  }
+  // รายการ เพิ่ม/ลบ/เลื่อนขึ้นลง
+  function list(arr, { title, thumb, body, make, addLabel, openNew = true }) {
+    const w = document.createElement('div');
+    const draw = (openIdx = -1) => {
+      w.innerHTML = '';
+      arr.forEach((it, i) => {
+        const li = h(`<div class="li ${i === openIdx ? 'open' : ''}"><div class="lh">${thumb ? '<span class="th"></span>' : ''}<b></b><span class="ctl">
+          <button class="btn sm ic" data-a="up" title="เลื่อนขึ้น" ${i ? '' : 'disabled'}>↑</button><button class="btn sm ic" data-a="down" title="เลื่อนลง" ${i < arr.length - 1 ? '' : 'disabled'}>↓</button><button class="btn sm ic bad" data-a="del" title="ลบ">✕</button></span>
+          <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="m6 9 6 6 6-6"/></svg></div><div class="lb"></div></div>`);
+        const head = li.querySelector('b');
+        const ttl = () => { head.innerHTML = title(it) || '<span style="color:var(--dim)">(ยังไม่มีชื่อ)</span>'; if (thumb) { const u = media(thumb(it)); li.querySelector('.th').style.backgroundImage = u && !isVid(u) ? `url("${u}")` : ''; } };
+        ttl();
+        let built = false;
+        const build = () => { if (built) return; built = true; body(it, li.querySelector('.lb'), ttl); };
+        if (i === openIdx) build();
+        li.querySelector('.lh').onclick = (e) => {
+          const a = e.target.closest('[data-a]')?.dataset.a;
+          if (a === 'up') { [arr[i - 1], arr[i]] = [arr[i], arr[i - 1]]; mark(); return draw(); }
+          if (a === 'down') { [arr[i + 1], arr[i]] = [arr[i], arr[i + 1]]; mark(); return draw(); }
+          if (a === 'del') { if (confirm('ลบรายการนี้?')) { arr.splice(i, 1); mark(); draw(); } return; }
+          build(); li.classList.toggle('open');
+        };
+        w.append(li);
+      });
+      const add = h(`<button class="addBtn">+ ${esc(addLabel || 'เพิ่ม')}</button>`);
+      add.onclick = () => { arr.push(make()); mark(); draw(openNew ? arr.length - 1 : -1); w.lastElementChild.previousElementSibling?.scrollIntoView({ behavior: 'smooth', block: 'center' }); };
+      w.append(add);
+    };
+    draw(); return w;
+  }
+  const card = (title, hint) => h(`<div class="card"><h3>${title}</h3>${hint ? `<div class="hint">${esc(hint)}</div>` : ''}</div>`);
+  const grid = (cls, ...els) => { const d = document.createElement('div'); d.className = cls; d.append(...els); return d; };
+
+  // ---------- panels ----------
+  const I = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+  const TABS = [
+    ['profile', 'โปรไฟล์', I('<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>')],
+    ['bg', 'พื้นหลัง', I('<rect x="3" y="4" width="18" height="16" rx="3"/><path d="m3 16 5-5 4 4 3-3 6 6"/>')],
+    ['projects', 'ผลงาน', I('<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>')],
+    ['services', 'รับงาน', I('<path d="M3 7h18v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>')],
+    ['exp', 'ประสบการณ์', I('<path d="M12 8v4l3 3"/><circle cx="12" cy="12" r="9"/>')],
+    ['skills', 'ทักษะ', I('<path d="m12 3 2.7 5.6 6.3.9-4.5 4.4 1 6.1L12 17l-5.5 3 1-6.1L3 9.5l6.3-.9z"/>')],
+    ['links', 'สถิติ & ลิงก์', I('<path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/>')],
+    ['contact', 'ติดต่อ', I('<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="m3 7 9 6 9-6"/>')],
+    ['theme', 'ธีม & SEO', I('<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18"/>')],
+    ['security', 'ความปลอดภัย', I('<path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/>')],
+  ];
+  let cur = 'profile';
+  function buildTabs() {
+    $('tabs').innerHTML = TABS.map(([k, l, ic]) => `<button class="tab" data-t="${k}">${ic}${l}</button>`).join('');
+    $('tabs').onclick = (e) => { const b = e.target.closest('[data-t]'); if (b) { show(b.dataset.t); document.querySelector('.app').classList.remove('nav'); } };
+  }
+  $('burger').onclick = () => document.querySelector('.app').classList.toggle('nav');
+  function show(k) {
+    if (!PANELS[k]) k = 'profile';
+    cur = k; history.replaceState(null, '', '#' + k);
+    document.querySelectorAll('.tab[data-t]').forEach((t) => t.classList.toggle('on', t.dataset.t === k));
+    $('pTitle').textContent = TABS.find((t) => t[0] === k)[1];
+    const c = $('content'); c.innerHTML = '';
+    const p = document.createElement('div'); p.className = 'panel on'; PANELS[k](p); c.append(p);
+    scrollTo({ top: 0 });
+  }
+  const PANELS = {
+    profile(p) {
+      const P = D.profile;
+      const c1 = card('ข้อมูลหลัก');
+      c1.append(grid('row2', field(P, 'brand', 'ชื่อแบรนด์ (มุมบนซ้าย)'), field(P, 'name', 'ชื่อที่แสดงตัวใหญ่')),
+        grid('row2', field(P, 'greeting', 'คำทักทาย', 'text', { ph: 'สวัสดีครับ ผม' }), field(P, 'location', 'ที่อยู่ (บนรูป)')),
+        chips(P, 'roles', 'ตำแหน่ง / สิ่งที่ทำ (พิมพ์สลับไปมา)'),
+        field(P, 'bio', 'แนะนำตัว', 'textarea', { rows: 5 }));
+      const c2 = card('สถานะ');
+      c2.append(field(P, 'status', 'ข้อความสถานะ', 'text', { ph: 'เปิดรับงานอยู่' }), field(P, 'statusOn', 'จุดสีเขียว (ว่างรับงาน) — ปิด = สีส้ม', 'toggle'));
+      const c3 = card('รูปโปรไฟล์ & Resume');
+      c3.append(mediaField(P, 'avatar', 'รูปโปรไฟล์', { square: true, hint: 'แนะนำรูปสี่เหลี่ยมจัตุรัส ไม่ใส่ = ตัวอักษรย่อ' }), field(P, 'resume', 'ลิงก์ Resume', 'url', { ph: 'https://… (ไม่ใส่ = ซ่อนปุ่ม)' }));
+      P.now = P.now || {};
+      const c4 = card('การ์ด "กำลังทำอยู่"', 'แสดงใต้รูปโปรไฟล์ ไม่ใส่ชื่อ = ซ่อน');
+      c4.append(grid('row3', field(P.now, 'label', 'หัวข้อเล็ก', 'text', { ph: 'กำลังทำอยู่' }), field(P.now, 'title', 'ชื่อ'), field(P.now, 'sub', 'รายละเอียด')));
+      p.append(c1, c2, c3, c4);
+    },
+    bg(p) {
+      const G = D.background;
+      const c = card('พื้นหลังส่วนบน', 'วิดีโอ/GIF/รูป จะค่อย ๆ เฟดเป็นสีดำด้านล่างเอง · วิดีโอ MP4/WebM ไม่เกิน 95 MB (แนะนำ 1080p สั้น ๆ วนลูป ไม่เกิน 20 MB จะโหลดไว)');
+      const typeF = field(G, 'type', 'ชนิดพื้นหลัง', 'select', { options: [['video', 'วิดีโอ (MP4 / WebM)'], ['image', 'รูป หรือ GIF'], ['none', 'ไม่ใช้ — พื้นดำ']], onChange: () => show('bg') });
+      c.append(typeF);
+      if (G.type === 'video' || G.type === 'image') {
+        c.append(mediaField(G, 'url', G.type === 'video' ? 'ไฟล์วิดีโอ' : 'รูป / GIF', { video: G.type === 'video', hint: 'อัปโหลด หรือวางลิงก์ https ตรงไปที่ไฟล์' }));
+        if (G.type === 'video') c.append(mediaField(G, 'poster', 'รูปตอนวิดีโอยังโหลดไม่เสร็จ (ไม่ใส่ก็ได้)'));
+        c.append(field(G, 'pos', 'ตำแหน่งภาพ', 'select', { options: [['center', 'กลาง'], ['top', 'บน'], ['bottom', 'ล่าง'], ['left', 'ซ้าย'], ['right', 'ขวา'], ['70% center', 'ค่อนขวา'], ['30% center', 'ค่อนซ้าย']] }));
+        c.append(field(G, 'blur', 'เบลอ (px)', 'range', { min: 0, max: 12, step: 1 }));
+      }
+      c.append(field(G, 'dim', 'ความมืดทับพื้นหลัง (ให้ตัวหนังสืออ่านง่าย)', 'range', { min: 0, max: 0.85, step: 0.05 }));
+      p.append(c);
+    },
+    projects(p) {
+      const c = card('ผลงานทั้งหมด', 'ลากลำดับด้วยปุ่ม ↑ ↓ · ติ๊ก "ผลงานเด่น" = การ์ดใหญ่ · หมวดหมู่จะกลายเป็นปุ่มกรองอัตโนมัติ');
+      c.append(list(D.projects, {
+        title: (x) => `${esc(x.title)}${x.featured ? ' <small>★ เด่น</small>' : ''}${x.hidden ? ' <small>· ซ่อน</small>' : ''}<small>${esc(x.cat || '')}</small>`,
+        thumb: (x) => x.cover,
+        addLabel: 'เพิ่มผลงาน',
+        make: () => ({ id: uid(), title: 'ผลงานใหม่', cat: '', year: String(new Date().getFullYear()), tags: [], desc: '', long: '', cover: '', gallery: [], links: [], featured: false }),
+        body: (x, el, ttl) => {
+          x.links = x.links || [];
+          el.append(grid('row3', field(x, 'title', 'ชื่อผลงาน', 'text', { onChange: ttl }), field(x, 'cat', 'หมวดหมู่', 'text', { ph: 'Mod / Web / Software', onChange: ttl }), field(x, 'year', 'ปี')),
+            mediaField(x, 'cover', 'ภาพปก', { video: true, hint: 'รูปหรือคลิปสั้น (ไม่ใส่ = ปกลายอัตโนมัติ)', onChange: ttl }),
+            chips(x, 'tags', 'แท็ก / เทคโนโลยี'),
+            field(x, 'desc', 'คำอธิบายสั้น (บนการ์ด)', 'textarea', { rows: 3 }),
+            field(x, 'long', 'รายละเอียดเต็ม (ในหน้าต่างรายละเอียด)', 'textarea', { rows: 6, hint: 'ไม่ใส่ = ใช้คำอธิบายสั้น' }),
+            gallery(x, 'gallery', 'แกลเลอรี'),
+            h('<label class="l">ปุ่มลิงก์</label>'),
+            list(x.links, { title: (l) => esc(l.label || l.url), addLabel: 'เพิ่มปุ่ม', make: () => ({ label: 'เข้าชมเว็บไซต์', url: '' }),
+              body: (l, e2, t2) => e2.append(grid('row2', field(l, 'label', 'ข้อความปุ่ม', 'text', { onChange: t2 }), field(l, 'url', 'ลิงก์', 'url', { ph: 'https://…' }))) }),
+            grid('row2', field(x, 'featured', 'ผลงานเด่น (การ์ดใหญ่)', 'toggle', { onChange: ttl }), field(x, 'hidden', 'ซ่อนจากหน้าเว็บ', 'toggle', { onChange: ttl })));
+        },
+      }));
+      p.append(c);
+    },
+    services(p) {
+      const S = D.services;
+      const c0 = card('ตั้งค่าหัวข้อรับงาน');
+      c0.append(field(S, 'open', 'เปิดรับงานอยู่ (ปิด = ขึ้นป้าย "คิวเต็ม")', 'toggle'), field(S, 'intro', 'คำอธิบายใต้หัวข้อ', 'textarea', { rows: 2 }),
+        grid('row2', field(S, 'cta', 'ข้อความปุ่มจ้างงาน'), field(S, 'note', 'หมายเหตุท้ายหัวข้อ', 'text', { ph: 'เช่น ราคานี้ไม่รวมแก้ไขเพิ่มเติม' })));
+      const c1 = card('แพ็กเกจ / บริการ', 'ไม่มีบริการและขั้นตอนเลย = ซ่อนหัวข้อรับงานทั้งหมด');
+      c1.append(list(S.items, {
+        title: (x) => `${esc(x.title)}${x.hot ? ' <small>🔥 ยอดนิยม</small>' : ''}<small>${esc(x.price || '')}</small>`,
+        addLabel: 'เพิ่มบริการ', make: () => ({ title: 'บริการใหม่', price: '', time: '', desc: '', features: [], hot: false }),
+        body: (x, el, ttl) => el.append(grid('row3', field(x, 'title', 'ชื่อบริการ', 'text', { onChange: ttl }), field(x, 'price', 'ราคา', 'text', { ph: 'เริ่ม 500 ฿', onChange: ttl }), field(x, 'time', 'ระยะเวลา', 'text', { ph: '3–7 วัน' })),
+          field(x, 'desc', 'รายละเอียด', 'textarea', { rows: 2 }), chips(x, 'features', 'สิ่งที่ได้ (ขึ้นเป็นเช็กลิสต์)'), field(x, 'hot', 'ไฮไลต์ "ยอดนิยม"', 'toggle', { onChange: ttl })),
+      }));
+      const c2 = card('ขั้นตอนการจ้างงาน');
+      c2.append(list(S.steps, { title: (x) => esc(x.title), addLabel: 'เพิ่มขั้นตอน', make: () => ({ title: '', desc: '' }),
+        body: (x, el, ttl) => el.append(field(x, 'title', 'ชื่อขั้นตอน', 'text', { onChange: ttl }), field(x, 'desc', 'รายละเอียด', 'textarea', { rows: 2 })) }));
+      p.append(c0, c1, c2);
+    },
+    exp(p) {
+      const c = card('ประสบการณ์ / ไทม์ไลน์', 'เรียงจากบนลงล่าง (ใหม่สุดไว้บน)');
+      c.append(list(D.experience, { title: (x) => `${esc(x.title)}<small>${esc(x.date || '')}</small>`, addLabel: 'เพิ่มประสบการณ์', make: () => ({ date: '', title: '', org: '', desc: '' }),
+        body: (x, el, ttl) => el.append(grid('row3', field(x, 'date', 'ช่วงเวลา', 'text', { ph: '2025 — ปัจจุบัน', onChange: ttl }), field(x, 'title', 'ตำแหน่ง / หัวข้อ', 'text', { onChange: ttl }), field(x, 'org', 'ที่ไหน / ทีม')), field(x, 'desc', 'รายละเอียด', 'textarea', { rows: 3 })) }));
+      p.append(c);
+    },
+    skills(p) {
+      const K = D.skills;
+      const c = card('กลุ่มทักษะ (แถบเปอร์เซ็นต์)');
+      c.append(list(K.groups, { title: (g) => `${esc(g.name)}<small>${(g.items || []).length} ทักษะ</small>`, addLabel: 'เพิ่มกลุ่ม', make: () => ({ name: 'กลุ่มใหม่', items: [] }),
+        body: (g, el, ttl) => { g.items = g.items || []; el.append(field(g, 'name', 'ชื่อกลุ่ม', 'text', { onChange: ttl }), list(g.items, { title: (s) => `${esc(s.n)}<small>${+s.lv || 0}%</small>`, addLabel: 'เพิ่มทักษะ', make: () => ({ n: '', lv: 70 }),
+          body: (s, e2, t2) => e2.append(grid('row2', field(s, 'n', 'ชื่อทักษะ', 'text', { onChange: t2 }), field(s, 'lv', 'ระดับ (0–100)', 'range', { min: 0, max: 100, step: 5, onChange: t2 }))) })); } }));
+      const c2 = card('อื่น ๆ');
+      c2.append(chips(K, 'langs', 'ภาษาที่สื่อสาร'), chips(K, 'soft', 'ทักษะส่วนตัว'));
+      p.append(c, c2);
+    },
+    links(p) {
+      const c = card('ตัวเลขใต้รูปโปรไฟล์', 'สูงสุด 4 ช่อง');
+      c.append(list(D.stats, { title: (x) => `${esc(x.n)}<small>${esc(x.l)}</small>`, addLabel: 'เพิ่มตัวเลข', make: () => ({ n: '', l: '' }),
+        body: (x, el, ttl) => el.append(grid('row2', field(x, 'n', 'ตัวเลข / ข้อความใหญ่', 'text', { ph: '20+', onChange: ttl }), field(x, 'l', 'คำอธิบาย', 'text', { ph: 'โปรเจกต์', onChange: ttl }))) }));
+      const c2 = card('ลิงก์โซเชียล', 'แสดงใต้แนะนำตัวและในส่วนติดต่อ · ไม่ใส่ลิงก์ = ไม่แสดง');
+      c2.append(list(D.socials, { title: (x) => `${esc(x.label)}<small>${esc(x.url || 'ยังไม่ใส่ลิงก์')}</small>`, addLabel: 'เพิ่มลิงก์', make: () => ({ label: '', url: '' }),
+        body: (x, el, ttl) => el.append(grid('row2', field(x, 'label', 'ชื่อ', 'text', { ph: 'Discord / YouTube / TikTok', onChange: ttl }), field(x, 'url', 'ลิงก์', 'url', { ph: 'https://…', onChange: ttl }))) }));
+      p.append(c, c2);
+    },
+    contact(p) {
+      const C = D.contact;
+      const c = card('ส่วนติดต่อท้ายเว็บ');
+      c.append(field(C, 'title', 'หัวข้อใหญ่'), field(C, 'desc', 'คำอธิบาย', 'textarea', { rows: 2 }),
+        grid('row2', field(C, 'email', 'อีเมล', 'email', { ph: 'you@lucidus.space' }), field(C, 'discord', 'Discord (ชื่อผู้ใช้ — กดแล้วคัดลอก)')));
+      const c2 = card('ท้ายเว็บ');
+      c2.append(field(D, 'footer', 'ข้อความท้ายเว็บ'));
+      p.append(c, c2);
+    },
+    theme(p) {
+      const T = D.theme, S = D.seo;
+      const c = card('สีหลัก');
+      c.append(grid('row2', field(T, 'accent', 'สีหลัก', 'color'), field(T, 'accent2', 'สีตอนชี้เมาส์', 'color')));
+      const pre = h(`<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px"></div>`);
+      [['น้ำเงินเข้ม', '#2b5cff', '#a8c4ff'], ['ฟ้าน้ำแข็ง', '#38bdf8', '#cdeeff'], ['คราม', '#4338ca', '#a5b4fc'], ['น้ำเงินไฟฟ้า', '#1d4ed8', '#7dd3fc'], ['ขาวดำ', '#e9edf5', '#ffffff']].forEach(([n, a, b]) => {
+        const bt = h(`<button class="btn sm"><span style="width:14px;height:14px;border-radius:50%;background:linear-gradient(135deg,${a},${b})"></span>${n}</button>`);
+        bt.onclick = () => { T.accent = a; T.accent2 = b; mark(); show('theme'); }; pre.append(bt);
+      });
+      c.append(pre);
+      const c2 = card('SEO / แชร์ลิงก์');
+      c2.append(field(S, 'title', 'ชื่อแท็บเบราว์เซอร์'), field(S, 'desc', 'คำอธิบายเว็บ (ขึ้นใน Google)', 'textarea', { rows: 2 }));
+      const c3 = card('ข้อมูลทั้งหมด');
+      const ex = h('<button class="btn">ดาวน์โหลดไฟล์สำรอง (.json)</button>');
+      ex.onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(D, null, 2)], { type: 'application/json' })); a.download = 'lucidus-backup.json'; a.click(); };
+      const im = h('<button class="btn">นำเข้าไฟล์สำรอง</button>');
+      im.onclick = async () => { const f = await pick('application/json'); if (!f) return; try { D = merge(clone(window.LX_DEFAULT), JSON.parse(await f.text())); mark(); toast('นำเข้าแล้ว — ตรวจแล้วกดบันทึก'); show('theme'); } catch { toast('ไฟล์ไม่ถูกต้อง', true); } };
+      c3.append(grid('', ex), h('<div style="height:8px"></div>'), grid('', im));
+      p.append(c, c2, c3);
+    },
+    security(p) {
+      const c = card('เปลี่ยนรหัสผ่าน', 'เปลี่ยนแล้วเครื่องอื่นที่ล็อกอินค้างไว้จะหลุดทั้งหมด');
+      const o = { a: '', b: '' };
+      const f1 = field(o, 'a', 'รหัสผ่านใหม่ (อย่างน้อย 8 ตัว)', 'password'), f2 = field(o, 'b', 'พิมพ์อีกครั้ง', 'password');
+      const bt = h('<button class="btn pri" style="margin-top:16px">เปลี่ยนรหัสผ่าน</button>');
+      bt.onclick = async () => {
+        if (o.a.length < 8) return toast('รหัสผ่านต้องยาวอย่างน้อย 8 ตัว', true);
+        if (o.a !== o.b) return toast('รหัสผ่านสองช่องไม่ตรงกัน', true);
+        bt.disabled = true;
+        try { const r = await api('password', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: o.a }) }); TOKEN = r.token; localStorage.setItem('lx_token', TOKEN); toast('เปลี่ยนรหัสผ่านแล้ว'); show('security'); }
+        catch (e) { toast(e.message, true); } finally { bt.disabled = false; }
+      };
+      f1.querySelector('input').autocomplete = f2.querySelector('input').autocomplete = 'new-password';
+      c.append(grid('row2', f1, f2), bt);
+      p.append(c);
+      // ไม่ให้ช่องรหัสผ่านทำให้ขึ้น "ยังไม่ได้บันทึก"
+      p.querySelectorAll('input').forEach((i) => i.addEventListener('input', () => setTimeout(mark)));
+    },
+  };
+
+  // ---------- start ----------
+  if (TOKEN) {
+    const m = /^lx1\.(\d{13})\./.exec(TOKEN);
+    if (m && +m[1] > Date.now()) boot(); else logout();
+  } else gate();
+})();
+</script>
+</body>
+</html>

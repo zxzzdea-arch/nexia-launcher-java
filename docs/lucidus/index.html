@@ -470,6 +470,7 @@ footer a:hover{color:#fff}
     const top = sec ? $(sec).getBoundingClientRect().top + scrollY - 40 : 0;
     scrollTo({ top, behavior: instant || RM ? 'auto' : 'smooth' });
   }
+  if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
   const pathSec = () => { const s2 = location.pathname.slice(B.length).replace(/^\/+|\/+$/g, ''); return secs.includes(s2) ? s2 : ''; };
   addEventListener('popstate', () => go(pathSec(), false));
   document.addEventListener('keydown', (e) => {
@@ -481,7 +482,13 @@ footer a:hover{color:#fff}
   (async () => {
     try { const r = await fetch(`${B}/api/site`, { cache: 'no-store' }); const j = r.ok ? await r.json() : null; if (j && typeof j === 'object') D = merge(window.LX_DEFAULT, j); } catch {}
     render();
-    const first = pathSec(); if (first) setTimeout(() => go(first, false, true), 60);
+    // เปิดลิงก์ตรง เช่น lucidus.space/hire → เลื่อนไปหัวข้อนั้น (ย้ำอีกรอบหลังฟอนต์/หน้าโหลดเสร็จ เพราะความสูงเปลี่ยน)
+    const first = pathSec();
+    if (first) {
+      curPath = first; jumping = true;
+      const j = () => { if (curPath === first) go(first, false, true); };
+      setTimeout(j, 60); addEventListener('load', j, { once: true }); document.fonts?.ready.then(() => setTimeout(j, 50));
+    }
     onScroll();
     requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.add('ready')));
   })();

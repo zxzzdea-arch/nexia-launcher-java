@@ -177,7 +177,11 @@ a.tab{text-decoration:none}
   const merge = (d, s) => { if (!s || typeof s !== 'object' || Array.isArray(s)) return s ?? d; const o = { ...d }; for (const k of Object.keys(s)) o[k] = d && typeof d[k] === 'object' && !Array.isArray(d[k]) ? merge(d[k], s[k]) : s[k]; return o; };
   let TOKEN = localStorage.getItem('lx_token') || '';
   let D = null, SAVED = '';
-  $('viewSite').href = B + '/';
+  // หลังบ้านอยู่ที่ backend.lucidus.space (ตัวอย่าง: /lx/admin) — แต่ละหัวข้อเป็น path ไม่มี #
+  const BACK = location.hostname.startsWith('backend.');
+  const AB = BACK ? '' : B + '/admin';
+  $('viewSite').href = BACK ? 'https://' + location.hostname.replace(/^backend\./, '') + '/' : B + '/';
+  const tabFromPath = () => location.pathname.slice(AB.length).replace(/^\/+|\/+$/g, '').split('/')[0];
 
   // ---------- api ----------
   async function api(path, opt = {}) {
@@ -226,7 +230,7 @@ a.tab{text-decoration:none}
     (D.projects || []).forEach((p) => { if (!p.id) p.id = uid(); });
     SAVED = JSON.stringify(D);
     $('gate').classList.add('hide'); $('app').classList.remove('hide');
-    buildTabs(); show(location.hash.slice(1) || 'profile');
+    buildTabs(); show(tabFromPath() || 'profile');
     if (!saved) toast('ยังไม่เคยบันทึก — ตอนนี้แสดงข้อมูลตัวอย่าง แก้แล้วกดบันทึกได้เลย');
   }
   const dirty = () => D && JSON.stringify(D) !== SAVED;
@@ -390,9 +394,10 @@ a.tab{text-decoration:none}
     $('tabs').onclick = (e) => { const b = e.target.closest('[data-t]'); if (b) { show(b.dataset.t); document.querySelector('.app').classList.remove('nav'); } };
   }
   $('burger').onclick = () => document.querySelector('.app').classList.toggle('nav');
+  addEventListener('popstate', () => { if (D) show(tabFromPath() || 'profile'); });
   function show(k) {
     if (!PANELS[k]) k = 'profile';
-    cur = k; history.replaceState(null, '', '#' + k);
+    cur = k; if (tabFromPath() !== k) history.pushState(null, '', AB + '/' + k);
     document.querySelectorAll('.tab[data-t]').forEach((t) => t.classList.toggle('on', t.dataset.t === k));
     $('pTitle').textContent = TABS.find((t) => t[0] === k)[1];
     const c = $('content'); c.innerHTML = '';

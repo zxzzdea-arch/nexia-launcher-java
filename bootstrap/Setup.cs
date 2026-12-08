@@ -309,8 +309,10 @@ namespace NexiaSetup
         {
             try
             {
-                string progs = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs");
-                string exe = Path.Combine(Path.Combine(progs, "nexia-launcher"), "Nexia Launcher.exe");
+                string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+                string progs = Path.Combine(local, "Programs");
+                string exe = Path.Combine(Path.Combine(local, "Nexia Launcher"), "Nexia Launcher.exe");
+                if (!File.Exists(exe)) exe = Path.Combine(Path.Combine(progs, "nexia-launcher"), "Nexia Launcher.exe");
                 if (!File.Exists(exe)) exe = Path.Combine(Path.Combine(progs, "Nexia Launcher"), "Nexia Launcher.exe");
                 if (File.Exists(exe)) { Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(exe) }); }
             }

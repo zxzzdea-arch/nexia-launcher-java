@@ -1,7 +1,7 @@
 {
   "name": "nexia-launcher",
   "productName": "Nexia Launcher",
-  "version": "1.8.6",
+  "version": "1.8.7",
   "description": "Nexia Launcher — Minecraft Java instance launcher",
   "main": "src/main.js",
   "author": "Nexia Studio",

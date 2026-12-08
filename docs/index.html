@@ -92,6 +92,7 @@
   <nav>
     <button data-tab="players" class="on">Whitelist</button>
     <button data-tab="instances">Instances</button>
+    <button data-tab="leak">เช็กมอดหลุด</button>
     <button data-tab="settings">ตั้งค่า</button>
   </nav>
 </header>
@@ -153,6 +154,16 @@
     </div>
   </section>
 
+  <!-- เช็กมอดหลุด -->
+  <section id="tab-leak" class="hide">
+    <div class="card">
+      <h2>เช็กว่ามอดที่หลุดเป็นของใคร</h2>
+      <div class="muted small" style="margin-bottom:12px">ทุกครั้งที่ผู้เล่นเปิดเกม launcher ฝังลายน้ำที่เซิร์ฟเวอร์เซ็นไว้ (ชื่อ + UUID + instance + เวลา) ลงไฟล์มอดทุกตัว ถ้าเจอไฟล์ .jar ของเซิร์ฟหลุดไปที่ไหน เอามาวางตรงนี้ ระบบจะบอกว่าหลุดจากเครื่องใคร · ผู้เล่นปลอมลายน้ำของคนอื่นไม่ได้</div>
+      <label class="btn ghost up">เลือกไฟล์ .jar ที่หลุด<input type="file" id="leakFile" accept=".jar,.zip,application/java-archive,application/zip" hidden></label>
+      <div id="leakOut" style="margin-top:14px"></div>
+    </div>
+  </section>
+
   <!-- Instances -->
   <section id="tab-instances" class="hide">
     <div class="card">
@@ -180,8 +191,8 @@
         </div>
         <div class="mcard wide">
           <div class="mprev banner" id="prevBanner"><span>ไม่มีแบนเนอร์</span></div>
-          <div class="mside"><b>แบนเนอร์</b><div class="muted small">ภาพแนวนอน แนะนำ 1920×600 ขึ้นในหน้าหลักและหน้า instance</div>
-            <div class="flex" style="margin-top:8px"><label class="btn ghost up">อัปโหลด<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" data-kind="banner" hidden></label><button class="btn bad" data-delimg="banner">ลบ</button></div></div>
+          <div class="mside"><b>แบนเนอร์</b><div class="muted small">ภาพหรือวิดีโอแนวนอน (MP4 / WebM ไม่เกิน 40MB) แนะนำ 1920×600 ขึ้นในหน้าหลักและหน้า instance</div>
+            <div class="flex" style="margin-top:8px"><label class="btn ghost up">อัปโหลด<input type="file" accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm" data-kind="banner" hidden></label><button class="btn bad" data-delimg="banner">ลบ</button></div></div>
         </div>
         <div class="mnote muted" id="mediaNote">กด "บันทึก" สร้าง instance ก่อน แล้วอัปโหลดรูปได้</div>
       </div>
@@ -247,7 +258,7 @@ const guard = (fn) => async (...a) => { try { await fn(...a); } catch (e) { toas
 
 function showTab(name){
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === name));
-  ['players','instances','settings'].forEach(t => $('tab-'+t).classList.toggle('hide', t !== name));
+  ['players','instances','leak','settings'].forEach(t => $('tab-'+t).classList.toggle('hide', t !== name));
 }
 document.querySelectorAll('nav button').forEach(b => b.onclick = () => showTab(b.dataset.tab));
 
@@ -381,6 +392,20 @@ function openForm(inst){
 }
 $('f_all').onchange = () => $('playerPick').classList.toggle('hide', $('f_all').checked);
 $('newInst').onclick = () => openForm(null);
+// ---------- เช็กมอดหลุด ----------
+$('leakFile').onchange = guard(async () => {
+  const f = $('leakFile').files[0]; $('leakFile').value = '';
+  if (!f) return;
+  if (f.size > 95 * 1048576) return toast('ไฟล์ใหญ่เกิน 95MB', true);
+  const out = $('leakOut');
+  out.innerHTML = `<div class="muted">กำลังตรวจ ${esc(f.name)}…</div>`;
+  try {
+    const r = await api('/leak-check', { method: 'POST', body: f, headers: { 'Content-Type': 'application/octet-stream' } });
+    if (!r.found.length) { out.innerHTML = `<div class="muted"><b>${esc(f.name)}</b>: ไม่พบลายน้ำ — ไฟล์นี้อาจไม่ได้มาจาก launcher (เช่น โหลดจากเว็บมอดโดยตรง) หรือถูกแตกแล้วบีบใหม่จนลายน้ำหาย</div>`; return; }
+    const t = (x) => new Date(x).toLocaleString('th-TH');
+    out.innerHTML = `<div style="padding:14px;border-radius:10px;background:rgba(239,89,89,.08);border:1px solid rgba(239,89,89,.3)"><b>${esc(f.name)}</b> หลุดจากเครื่องของ:` + r.found.map((x) => `<div style="margin-top:10px"><div style="font-size:18px;font-weight:700">${esc(x.name || '?')}</div><div class="muted small">UUID ${esc(x.uuid || '-')}${x.nameAtThatTime && x.nameAtThatTime !== x.name ? ' · ตอนนั้นใช้ชื่อ ' + esc(x.nameAtThatTime) : ''}<br>instance ${esc(x.instance)} · เปิดเกมเมื่อ ${esc(t(x.time))}</div></div>`).join('') + '</div>';
+  } catch (e) { out.innerHTML = ''; throw e; }
+});
 $('cancelInst').onclick = () => $('instForm').classList.add('hide');
 $('saveInst').onclick = guard(async () => {
   const body = {
@@ -406,7 +431,13 @@ $('instRows').onclick = guard(async (e) => {
 });
 
 // ---------- รูป ----------
-function setPrev(el, url){ el.classList.toggle('has', !!url); el.style.backgroundImage = url ? `url("${url}")` : ''; }
+function setPrev(el, url, vid){
+  el.classList.toggle('has', !!url);
+  vid = vid ?? /[?&]t=video\b/.test(url || '');
+  el.querySelector('video')?.remove();
+  el.style.backgroundImage = url && !vid ? `url("${url}")` : '';
+  if (url && vid) { const v = document.createElement('video'); Object.assign(v, { src: url, muted: true, loop: true, autoplay: true, playsInline: true }); v.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:inherit;pointer-events:none'; el.style.position = 'relative'; el.style.overflow = 'hidden'; el.prepend(v); }
+}
 function renderMedia(inst){
   $('mediaBox').classList.toggle('locked', !inst);
   setPrev($('prevIcon'), inst?.icon_url); setPrev($('prevBanner'), inst?.banner_url);
@@ -414,8 +445,12 @@ function renderMedia(inst){
 $('mediaBox').addEventListener('change', guard(async (e) => {
   const inp = e.target.closest('input[data-kind]'); if (!inp || !inp.files[0] || !editing) return;
   const f = inp.files[0], kind = inp.dataset.kind;
-  if (f.size > 5 * 1048576) { inp.value = ''; return toast('รูปใหญ่เกิน 5MB', true); }
-  setPrev(kind === 'icon' ? $('prevIcon') : $('prevBanner'), URL.createObjectURL(f));
+  const vid = /^video\//.test(f.type);
+  if (vid && kind !== 'banner') { inp.value = ''; return toast('วิดีโอใช้ได้เฉพาะแบนเนอร์', true); }
+  if (vid && !/^video\/(mp4|webm)$/.test(f.type)) { inp.value = ''; return toast('วิดีโอรองรับเฉพาะ MP4 / WebM', true); }
+  if (f.size > (vid ? 40 : 5) * 1048576) { inp.value = ''; return toast(vid ? 'วิดีโอใหญ่เกิน 40MB' : 'รูปใหญ่เกิน 5MB', true); }
+  setPrev(kind === 'icon' ? $('prevIcon') : $('prevBanner'), URL.createObjectURL(f), vid);
+  if (vid) toast('กำลังอัปโหลดวิดีโอ...');
   try {
     await api(`/instances/${editing}/image?kind=${kind}`, { method:'PUT', body: f, headers:{'Content-Type': f.type} });
     await loadInstances(); renderMedia(instances.find(i => i.id === editing));

@@ -356,4 +356,4 @@ async function removeLocal(id, rel) {
   await writeJson(statePath, st);
 }
 
-module.exports = { apiBase, isCustom, setTokenProvider, download, syncFiles, modPlan, removeLocal, isVaulted, api, localState, instanceDir, NEXIA_DIR, cancelled };
+module.exports = { renameRetry, apiBase, isCustom, setTokenProvider, download, syncFiles, modPlan, removeLocal, isVaulted, api, localState, instanceDir, NEXIA_DIR, cancelled };

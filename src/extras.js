@@ -14,8 +14,19 @@ const KINDS = { mod: 'mods', shader: 'shaderpacks', resourcepack: 'resourcepacks
 const extrasDir = (gameDir) => path.join(gameDir, '.nexia-extras');
 const listFile = (gameDir) => path.join(extrasDir(gameDir), 'extras.json');
 
+// ทางสำรอง: เน็ตบางเจ้าเข้า Modrinth ตรงไม่ได้ → ผ่านเซิร์ฟเวอร์ Nexia (/mr/...)
+const relayBase = async () => { try { return await require('./minecraft').apiBase(); } catch { return 'https://nexiateam.site'; } };
+let useRelay = 0; // เวลาที่สลับไปใช้ทางสำรอง (จำไว้ 10 นาที)
 async function get(p) {
-  const r = await fetch(API + p, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(15000) });
+  let r;
+  const relay = async () => fetch((await relayBase()) + '/mr/api' + p, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(20000) });
+  if (Date.now() - useRelay < 600000) r = await relay().catch(() => null);
+  if (!r || (!r.ok && r.status !== 404 && r.status !== 429)) {
+    try { r = await fetch(API + p, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(15000) }); }
+    catch (e) {
+      try { r = await relay(); useRelay = Date.now(); } catch { throw new Error('เชื่อมต่อ Modrinth ไม่ได้ — เช็กเน็ต หรือลองปิด VPN/DNS ที่บล็อก'); }
+    }
+  }
   if (r.status === 404) throw new Error('ไม่พบใน Modrinth');
   if (r.status === 429) throw new Error('Modrinth ให้รอสักครู่ (ค้นหาถี่เกินไป)');
   if (!r.ok) throw new Error('เชื่อมต่อ Modrinth ไม่ได้ (' + r.status + ')');
@@ -108,7 +119,7 @@ async function install({ gameDir, versionId, inst, haveIds = [], noMods = false,
   await fsp.mkdir(path.dirname(dest), { recursive: true });
   const tmp = dest + '.part-' + crypto.randomBytes(4).toString('hex');
   try {
-    await download(f.url, tmp, { 'User-Agent': UA }, { size: f.size, sha1: f.hashes?.sha1, label: f.filename, log });
+    await dl(f.url, tmp, { size: f.size, sha1: f.hashes?.sha1, label: f.filename, log });
     if (f.hashes?.sha512 && (await sha512(tmp)) !== f.hashes.sha512) throw new Error('ไฟล์ที่โหลดมาไม่ตรงกับ Modrinth');
     if (old) for (const o of [fileOf(gameDir, old), fileOf(gameDir, old) + '.disabled']) { if (o !== dest) await fsp.rm(o, { force: true }).catch(() => {}); }
     await fsp.rename(tmp, dest);
@@ -193,4 +204,52 @@ async function materialize(gameDir, log = () => {}) {
   return n;
 }
 
-module.exports = { search, versions, install, setEnabled, remove, state, materialize, readList, writeList, parseLink, isCustomDir };
+// โหลดไฟล์จาก cdn.modrinth.com — ไม่ได้ก็ลองผ่านเซิร์ฟเวอร์ Nexia (ไฟล์ตรวจ hash เหมือนเดิม)
+async function dl(url, dest, opts = {}) {
+  const relay = async () => (await relayBase()) + '/mr/cdn/' + url.replace(/^https:\/\/cdn\.modrinth\.com\//, '');
+  const isCdn = /^https:\/\/cdn\.modrinth\.com\/data\//.test(url);
+  if (isCdn && Date.now() - useRelay < 600000) { try { return await download(await relay(), dest, { 'User-Agent': UA }, { ...opts, retries: 3 }); } catch (e) { if (e.cancelled) throw e; } }
+  try { return await download(url, dest, { 'User-Agent': UA }, { retries: isCdn ? 3 : 5, ...opts }); }
+  catch (e) {
+    if (e.cancelled || !isCdn) throw e;
+    (opts.log || (() => {}))(`⚠ ${opts.label || path.basename(dest)}: โหลดตรงจาก Modrinth ไม่ได้ — ลองผ่านเซิร์ฟเวอร์ Nexia`, 'warn');
+    await download(await relay(), dest, { 'User-Agent': UA }, { ...opts, retries: 4 });
+    useRelay = Date.now();
+  }
+}
+
+// ---------- มอดแพค (Modrinth .mrpack) ----------
+async function searchPacks({ query, offset = 0 }) {
+  const r = await get('/search?' + q({ query: query || '', facets: [['project_type:modpack']], limit: 20, offset: Math.max(0, offset | 0), index: query ? 'relevance' : 'downloads' }));
+  const LD = ['fabric', 'forge', 'neoforge', 'quilt'];
+  return {
+    total: r.total_hits || 0,
+    hits: (r.hits || []).map((p) => ({
+      id: p.project_id, slug: p.slug, title: p.title, desc: p.description || '', icon: p.icon_url || '', downloads: p.downloads || 0,
+      loaders: (p.categories || []).filter((c) => LD.includes(c)), mc: (p.versions || []).slice(-1)[0] || '',
+    })),
+  };
+}
+async function packVersions(id) {
+  const vs = await get('/project/' + encodeURIComponent(id) + '/version');
+  const list = vs.map((v) => {
+    const f = (v.files || []).find((x) => x.primary && /\.mrpack$/i.test(x.filename)) || (v.files || []).find((x) => /\.mrpack$/i.test(x.filename));
+    return f && { id: v.id, number: v.version_number, name: v.name, type: v.version_type, games: v.game_versions || [], loaders: v.loaders || [], size: f.size, date: v.date_published };
+  }).filter(Boolean).slice(0, 60);
+  const ok = list.filter((v) => !v.loaders.every((l) => l === 'quilt'));
+  return { list, recommended: (ok.find((v) => v.type === 'release') || ok[0] || list[0])?.id || null };
+}
+// โหลดไฟล์ .mrpack ของรุ่นที่เลือก (ตรวจ hash) → คืน path + ชื่อโปรเจกต์
+async function fetchPack(versionId, cacheDir, log) {
+  const v = await get('/version/' + encodeURIComponent(versionId));
+  const f = (v.files || []).find((x) => x.primary && /\.mrpack$/i.test(x.filename)) || (v.files || []).find((x) => /\.mrpack$/i.test(x.filename));
+  if (!f) throw new Error('รุ่นนี้ไม่มีไฟล์มอดแพค (.mrpack)');
+  let title = '';
+  try { title = (await get('/project/' + encodeURIComponent(v.project_id))).title || ''; } catch {}
+  await fs.promises.mkdir(cacheDir, { recursive: true });
+  const dest = path.join(cacheDir, 'pack-' + v.id + '.mrpack');
+  await dl(f.url, dest, { size: f.size, sha1: f.hashes?.sha1, label: f.filename, log });
+  return { file: dest, title, project: v.project_id, version: v.id, number: v.version_number };
+}
+
+module.exports = { dl, searchPacks, packVersions, fetchPack, UA, search, versions, install, setEnabled, remove, state, materialize, readList, writeList, parseLink, isCustomDir };

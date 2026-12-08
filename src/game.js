@@ -6,7 +6,8 @@ const path = require('path');
 const os = require('os');
 const { spawn } = require('child_process');
 const AdmZip = require('adm-zip');
-const { download, cancelled } = require('./minecraft');
+const { download, cancelled, renameRetry } = require('./minecraft');
+const crypto = require('crypto');
 let SIGNAL = null; // ยกเลิกการเตรียมเกม
 let PREFER_JAVA = ''; // Java ที่ผู้เล่นเลือกเอง (ว่าง = อัตโนมัติ)
 const javaMod = require('./java');
@@ -140,39 +141,75 @@ async function ensureJava(component, progress, log) {
 }
 
 // สำรอง: โหลด Java จาก Adoptium (Temurin) เผื่อ CDN ของ Mojang โดนบล็อก
-async function ensureJavaAdoptium(major, progress, log) {
+// แหล่ง Java สำรอง (zip) — Adoptium → Azul Zulu → Microsoft OpenJDK
+// แต่ละแหล่งคนละ CDN: ถ้าเน็ต/ไฟร์วอลล์บล็อกที่หนึ่ง อีกที่มักยังผ่าน
+const JAVA_SOURCES = [
+  { id: 'adoptium', name: 'Adoptium (Temurin)', resolve: async (major, arch) => {
+    try {
+      const r = await fetch(`https://api.adoptium.net/v3/assets/latest/${major}/hotspot?architecture=${arch}&image_type=jre&os=windows&vendor=eclipse`, { signal: AbortSignal.timeout(15000) });
+      if (r.ok) { const a = (await r.json()).find((x) => x.binary?.package?.link?.endsWith('.zip')); if (a) return { url: a.binary.package.link, sha256: a.binary.package.checksum, size: a.binary.package.size }; }
+    } catch {}
+    return { url: `https://api.adoptium.net/v3/binary/latest/${major}/ga/windows/${arch}/jre/hotspot/normal/eclipse?project=jdk` };
+  } },
+  { id: 'zulu', name: 'Azul Zulu', resolve: async (major, arch) => {
+    const r = await fetch(`https://api.azul.com/metadata/v1/zulu/packages/?java_version=${major}&os=windows&arch=${arch === 'x32' ? 'i686' : 'x64'}&archive_type=zip&java_package_type=jre&javafx_bundled=false&latest=true&release_status=ga&availability_types=CA&page_size=1`, { signal: AbortSignal.timeout(15000) });
+    if (!r.ok) throw new Error('Azul ' + r.status);
+    const a = (await r.json())[0]; if (!a?.download_url) throw new Error('Azul ไม่มี Java ' + major);
+    let sha256; try { const d = await (await fetch('https://api.azul.com/metadata/v1/zulu/packages/' + a.package_uuid, { signal: AbortSignal.timeout(15000) })).json(); sha256 = d.sha256_hash; } catch {}
+    return { url: a.download_url, sha256 };
+  } },
+  { id: 'msjdk', name: 'Microsoft OpenJDK', resolve: async (major, arch) => {
+    if (![11, 17, 21, 25].includes(major) || arch !== 'x64') throw new Error('Microsoft ไม่มี Java ' + major);
+    return { url: `https://aka.ms/download-jdk/microsoft-jdk-${major}-windows-x64.zip` };
+  } },
+];
+const sha256File = (f) => new Promise((res, rej) => { const h = crypto.createHash('sha256'); fs.createReadStream(f).on('error', rej).on('data', (d) => h.update(d)).on('end', () => res(h.digest('hex'))); });
+const zipJavaDir = (src, major) => path.join(RUNTIME, (src === 'adoptium' ? 'adoptium-' : src + '-') + major);
+async function ensureJavaZip(src, major, progress, log) {
   major = major || 8;
-  const base = path.join(RUNTIME, 'adoptium-' + major);
-  const javaw = path.join(base, 'bin', 'javaw.exe');
-  const java = path.join(base, 'bin', 'java.exe');
-  if (exists(javaw)) return { javaw, java };
+  const base = zipJavaDir(src.id, major);
+  const javaw = path.join(base, 'bin', 'javaw.exe'), java = path.join(base, 'bin', 'java.exe');
+  if (exists(javaw) && !exists(base + '.partial')) return { javaw, java };
   const arch = OS_ARCH === 'x86' ? 'x32' : 'x64';
-  const url = `https://api.adoptium.net/v3/binary/latest/${major}/ga/windows/${arch}/jre/hotspot/normal/eclipse?project=jdk`;
-  const zip = path.join(CACHE, `adoptium-${major}-${arch}.zip`);
-  progress({ stage: 'java', text: `กำลังโหลด Java ${major} จาก Adoptium...` });
-  log('ลองโหลด Java จาก Adoptium (Temurin) แทน Mojang', 'warn');
-  await download(url, zip, {}, { label: `Adoptium JRE ${major}`, log, signal: SIGNAL, retries: 3, onBytes: (n) => progress({ stage: 'download', text: `Java ${major} (Adoptium) ${(n / 1048576).toFixed(0)} MB` }) });
-  progress({ stage: 'java', text: 'กำลังแตกไฟล์ Java...' });
-  const z = new AdmZip(zip);
-  await fsp.mkdir(base, { recursive: true });
-  // ไฟล์ในซิปมีโฟลเดอร์บนสุด เช่น jdk-17.0.8+7-jre/ → ตัดออกให้เหลือ bin/, lib/ ...
-  let root = '';
-  for (const e of z.getEntries()) { const m = e.entryName.match(/^([^/]+)\/bin\/javaw\.exe$/i); if (m) { root = m[1] + '/'; break; } }
-  if (!root) throw new Error('ไฟล์ Java จาก Adoptium ไม่สมบูรณ์');
-  const ents = z.getEntries().filter((e) => !e.isDirectory && e.entryName.startsWith(root));
-  let k = 0;
-  for (const e of ents) {
-    checkCancel();
-    const out = path.resolve(base, e.entryName.slice(root.length));
-    if (!out.startsWith(path.resolve(base) + path.sep)) continue;
-    await fsp.mkdir(path.dirname(out), { recursive: true });
-    await fsp.writeFile(out, e.getData());
-    if (++k % 20 === 0) { progress({ stage: 'java', text: `กำลังแตกไฟล์ Java ${k}/${ents.length}`, percent: k / ents.length }); await new Promise((r) => setImmediate(r)); }
+  progress({ stage: 'java', text: `กำลังหา Java ${major} จาก ${src.name}...` });
+  log(`ลองโหลด Java ${major} จาก ${src.name}`, 'warn');
+  const info = await src.resolve(major, arch);
+  const zip = path.join(CACHE, `${src.id}-${major}-${arch}.zip`);
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    await download(info.url, zip, {}, { label: `${src.name} Java ${major}`, log, signal: SIGNAL, retries: 4, size: info.size,
+      onBytes: (n) => progress({ stage: 'download', text: `Java ${major} (${src.name}) ${(n / 1048576).toFixed(0)}${info.size ? ' / ' + (info.size / 1048576).toFixed(0) : ''} MB`, percent: info.size ? n / info.size : undefined }) });
+    if (info.sha256) {
+      const h = await sha256File(zip);
+      if (h.toLowerCase() !== String(info.sha256).toLowerCase()) { await fsp.rm(zip, { force: true }); if (attempt === 2) throw new Error(`ไฟล์ Java จาก ${src.name} เสีย (hash ไม่ตรง)`); log('⚠ ไฟล์ Java เสีย — โหลดใหม่', 'warn'); continue; }
+    }
+    let z; try { z = new AdmZip(zip); z.getEntries(); } catch { await fsp.rm(zip, { force: true }); if (attempt === 2) throw new Error(`ไฟล์ Java จาก ${src.name} เสีย`); log('⚠ ไฟล์ zip Java เสีย — โหลดใหม่', 'warn'); continue; }
+    progress({ stage: 'java', text: 'กำลังแตกไฟล์ Java...' });
+    let root = null;
+    for (const e of z.getEntries()) { const m = e.entryName.match(/^(?:([^/]+)\/)?bin\/javaw\.exe$/i); if (m) { root = m[1] ? m[1] + '/' : ''; break; } }
+    if (root == null) throw new Error(`ไฟล์ Java จาก ${src.name} ไม่สมบูรณ์`);
+    // แตกลงโฟลเดอร์ชั่วคราวก่อน เสร็จแล้วค่อยย้าย — กันโฟลเดอร์ครึ่งๆ กลางๆ ถ้าแอนตี้ไวรัส/ไฟดับ
+    const tmp = base + '.partial';
+    await fsp.rm(tmp, { recursive: true, force: true }).catch(() => {});
+    await fsp.mkdir(tmp, { recursive: true });
+    const ents = z.getEntries().filter((e) => !e.isDirectory && e.entryName.startsWith(root));
+    let k = 0;
+    for (const e of ents) {
+      checkCancel();
+      const out = path.resolve(tmp, e.entryName.slice(root.length));
+      if (!out.startsWith(path.resolve(tmp) + path.sep)) continue;
+      await fsp.mkdir(path.dirname(out), { recursive: true });
+      await fsp.writeFile(out, e.getData());
+      if (++k % 20 === 0) { progress({ stage: 'java', text: `กำลังแตกไฟล์ Java ${k}/${ents.length}`, percent: k / ents.length }); await new Promise((r) => setImmediate(r)); }
+    }
+    await fsp.rm(base, { recursive: true, force: true }).catch(() => {});
+    await renameRetry(tmp, base);
+    await fsp.rm(zip, { force: true }).catch(() => {});
+    if (!exists(javaw)) throw new Error('แตกไฟล์ Java แล้วไม่พบ javaw.exe — แอนตี้ไวรัสอาจลบไฟล์ [AV]');
+    return { javaw, java };
   }
-  await fsp.rm(zip, { force: true }).catch(() => {});
-  if (!exists(javaw)) throw new Error('แตกไฟล์ Java แล้วไม่พบ javaw.exe');
-  return { javaw, java };
+  throw new Error(`โหลด Java จาก ${src.name} ไม่สำเร็จ`);
 }
+const ensureJavaAdoptium = (major, progress, log) => ensureJavaZip(JAVA_SOURCES[0], major, progress, log);
 
 // เลือก Java: ตัวที่ผู้เล่นเลือก → Java ของ Nexia (ทดสอบก่อน ถ้าพังโหลดใหม่) → Java อื่นในเครื่องที่เวอร์ชันตรง
 async function resolveJava(component, required, progress, log) {
@@ -194,12 +231,13 @@ async function resolveJava(component, required, progress, log) {
   }
   // 0) ยังไม่เคยโหลด Java ของ Nexia + ในเครื่องมี Java เวอร์ชันตรงอยู่แล้ว → ใช้เลย ไม่ต้องรอโหลด
   const nexiaJ = path.join(RUNTIME, component || 'jre-legacy', 'bin', 'javaw.exe');
-  const adoptJ = path.join(RUNTIME, 'adoptium-' + required, 'bin', 'javaw.exe');
-  if (!exists(nexiaJ) && !exists(adoptJ)) {
+  const zipJ = JAVA_SOURCES.map((x) => path.join(zipJavaDir(x.id, required), 'bin', 'javaw.exe')).filter((f) => exists(f) && !exists(path.dirname(path.dirname(f)) + '.partial'));
+  const adoptJ = zipJ[0];
+  if (!exists(nexiaJ) && !adoptJ) {
     progress({ stage: 'java', text: `กำลังหา Java ${required} ในเครื่อง...` });
     const b0 = await javaMod.bestFor(required).catch(() => null);
     if (b0 && b0.major === required) { log(`ใช้ Java ${b0.version} ที่มีในเครื่องอยู่แล้ว (${b0.src}) — ไม่ต้องโหลด`, 'ok'); verified.add(b0.path); return { javaw: b0.path, java: path.join(path.dirname(b0.path), 'java.exe') }; }
-  } else if (!exists(nexiaJ) && exists(adoptJ)) {
+  } else if (!exists(nexiaJ) && adoptJ) {
     const j = { javaw: adoptJ, java: path.join(path.dirname(adoptJ), 'java.exe') };
     if ((await ok(j.java)).ok) return j;
   }
@@ -223,15 +261,19 @@ async function resolveJava(component, required, progress, log) {
   progress({ stage: 'java', text: `กำลังหา Java ${required} ในเครื่อง...` });
   const b = await javaMod.bestFor(required);
   if (b) { log(`ใช้ Java ${b.version} จากเครื่อง (${b.src})`, 'warn'); verified.add(b.path); return { javaw: b.path, java: path.join(path.dirname(b.path), 'java.exe') }; }
-  // 3) โหลดจาก Adoptium (Temurin) — คนละ CDN กับ Mojang
-  try {
-    const j = await ensureJavaAdoptium(required, progress, log);
-    const p = await ok(j.java);
-    if (p.ok) { log('ใช้ Java จาก Adoptium สำเร็จ', 'ok'); return j; }
-    await fsp.rm(path.join(RUNTIME, 'adoptium-' + required), { recursive: true, force: true }).catch(() => {});
-    log('⚠ Java จาก Adoptium ก็เปิดไม่ได้ (' + p.error + ')', 'warn');
-  } catch (e) { if (e.cancelled) throw e; log('⚠ โหลดจาก Adoptium ไม่ได้: ' + e.message, 'warn'); }
-  throw new Error(`โหลด Java ${required} ไม่สำเร็จจากทุกแหล่ง${mojangErr ? ' (Mojang: ' + mojangErr + ')' : ''} — อาจโดนไฟร์วอลล์/แอนตี้ไวรัสบล็อก ลองปิดแอนตี้ไวรัสชั่วคราว, เปลี่ยนเน็ต, หรือเลือก Java ${required} เองในตั้งค่า`);
+  // 3) แหล่งสำรอง: Adoptium → Azul → Microsoft (คนละ CDN กับ Mojang)
+  const errs = mojangErr ? ['Mojang: ' + mojangErr] : [];
+  for (const src of JAVA_SOURCES) {
+    try {
+      const j = await ensureJavaZip(src, required, progress, log);
+      const p = await ok(j.java);
+      if (p.ok) { log(`ใช้ Java จาก ${src.name} สำเร็จ`, 'ok'); return j; }
+      await fsp.rm(zipJavaDir(src.id, required), { recursive: true, force: true }).catch(() => {});
+      errs.push(src.name + ': เปิดไม่ได้ (' + p.error + ')'); log(`⚠ Java จาก ${src.name} เปิดไม่ได้ (${p.error})`, 'warn');
+    } catch (e) { if (e.cancelled) throw e; errs.push(src.name + ': ' + e.message); log(`⚠ โหลดจาก ${src.name} ไม่ได้: ${e.message}`, 'warn'); }
+  }
+  const av = errs.some((x) => /\[AV\]|EPERM|EACCES|EBUSY|virus/i.test(x));
+  throw new Error(`โหลด Java ${required} ไม่สำเร็จจากทุกแหล่ง (${errs.join(' · ').slice(0, 400)}) — ลองปิดแอนตี้ไวรัสชั่วคราว, เปลี่ยนเน็ต/ปิด VPN, หรือเลือก Java ${required} เองในตั้งค่า${av ? ' [AV]' : ''}`);
 }
 
 // ---------------- versions ----------------

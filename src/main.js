@@ -660,6 +660,36 @@ async function importNxpack(file) {
     return m;
   } finally { send({ done: true }); }
 }
+// ---------- มอดแพค Modrinth → instance ของฉัน ----------
+let packBusy = false;
+async function installMrpack(getFile) {
+  if (packBusy) throw new Error('กำลังลงมอดแพคอื่นอยู่ — รอให้เสร็จก่อน');
+  packBusy = true;
+  const send = (p) => win?.webContents.send('custom:importProgress', p);
+  const lg = (l, lv) => log(l, lv || 'info');
+  try {
+    send({ text: 'กำลังเตรียมมอดแพค…' });
+    const meta = await getFile(send, lg);
+    const { m, failed } = await custom.importMrpack(meta.file, meta, lg, send);
+    if (meta.temp) fs.promises.unlink(meta.file).catch(() => {});
+    await refreshCustom(); log(`ลงมอดแพค ${m.name} แล้ว${failed.length ? ` — โหลดไม่สำเร็จ ${failed.length} ไฟล์` : ''}`, failed.length ? 'warn' : 'ok', m.id);
+    return { ...m, failed };
+  } catch (e) { throw avTag(e); }
+  finally { packBusy = false; send({ done: true }); }
+}
+ipcMain.handle('pack:search', (_e, o) => extras.searchPacks({ query: String(o?.query || '').slice(0, 200), offset: o?.offset }));
+ipcMain.handle('pack:versions', (_e, id) => extras.packVersions(String(id)));
+ipcMain.handle('pack:install', (_e, versionId) => installMrpack(async (send, lg) => {
+  send({ text: 'กำลังโหลดไฟล์มอดแพค…' });
+  const r = await extras.fetchPack(String(versionId), path.join(NEXIA_ROOT(), 'cache', 'packs'), lg);
+  return { ...r, temp: true };
+}));
+ipcMain.handle('pack:file', async () => {
+  const r = await dialog.showOpenDialog(win, { title: 'เลือกไฟล์มอดแพค (.mrpack)', properties: ['openFile'], filters: [{ name: 'Modrinth Modpack', extensions: ['mrpack'] }] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  const file = r.filePaths[0];
+  return installMrpack(async () => ({ file, title: path.basename(file).replace(/\.mrpack$/i, '') }));
+});
 ipcMain.handle('custom:import', async (_e, file) => {
   if (!file) {
     const r = await dialog.showOpenDialog(win, { title: 'นำเข้า .nxpack', properties: ['openFile'], filters: [{ name: 'Nexia Pack', extensions: ['nxpack', 'zip'] }] });

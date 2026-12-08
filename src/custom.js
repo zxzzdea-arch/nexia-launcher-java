@@ -79,6 +79,7 @@ async function update(id, o) {
   const m = await get(id);
   const v = validate({ ...m, ...o });
   const next = { ...m, ...v };
+  if (o.modpack && typeof o.modpack === 'object') next.modpack = { project: String(o.modpack.project || ''), version: String(o.modpack.version || ''), number: String(o.modpack.number || '').slice(0, 64) };
   delete next.banner_url; delete next.icon_url;
   await writeJson(path.join(mc.instanceDir(id), META), next);
   return next;
@@ -284,4 +285,72 @@ async function importPack(file, inst, log = () => {}, progress = () => {}) {
   return m;
 }
 
-module.exports = { setImage,  list, get, create, update, touch, remove, files, toggle, del, addFiles, syncExtras, mcVersions, loaderVersions, exportPack, importPack };
+// ---------- ลงมอดแพคของ Modrinth (.mrpack) เป็น instance ใหม่ ----------
+// รูปแบบไฟล์: https://support.modrinth.com/en/articles/8802351-modrinth-modpack-format-mrpack
+const MR_LOADERS = { 'fabric-loader': 'fabric', forge: 'forge', neoforge: 'neoforge' };
+const MR_HOSTS = /^https:\/\/(cdn\.modrinth\.com|github\.com|raw\.githubusercontent\.com|objects\.githubusercontent\.com|release-assets\.githubusercontent\.com|gitlab\.com)\//i;
+async function importMrpack(file, meta = {}, log = () => {}, progress = () => {}) {
+  const st = await fsp.stat(file);
+  if (st.size > MAX_PACK) throw new Error('ไฟล์มอดแพคใหญ่เกินไป');
+  const z = new AdmZip(file);
+  const ie = z.getEntry('modrinth.index.json');
+  if (!ie) throw new Error('ไม่ใช่ไฟล์มอดแพคของ Modrinth (.mrpack)');
+  let idx; try { idx = JSON.parse(ie.getData().toString('utf8')); } catch { throw new Error('ไฟล์มอดแพคเสีย'); }
+  if (idx.formatVersion !== 1 || idx.game !== 'minecraft') throw new Error('มอดแพคนี้ยังไม่รองรับ');
+  const deps = idx.dependencies || {};
+  if (!deps.minecraft) throw new Error('มอดแพคไม่ได้ระบุเวอร์ชัน Minecraft');
+  if (deps['quilt-loader']) throw new Error('มอดแพคนี้ใช้ Quilt — Nexia ยังไม่รองรับ Quilt');
+  const lk = Object.keys(MR_LOADERS).find((k) => deps[k]);
+  const loader = lk ? MR_LOADERS[lk] : 'vanilla';
+  const m = await create({
+    name: String(meta.title || idx.name || 'Modpack').slice(0, 48), mc_version: String(deps.minecraft),
+    loader, loader_version: lk ? String(deps[lk]) : '', ram_mb: 6144,
+    description: String(idx.summary || (meta.number ? 'มอดแพค ' + meta.number : '')).slice(0, 300),
+  });
+  const dir = mc.instanceDir(m.id);
+  const okRel = (rel) => rel && !/(^|\/)\.\.(\/|$)|^\/|\\|:/.test(rel) && !/\.(exe|bat|cmd|ps1|vbs|msi|scr|lnk)$/i.test(rel);
+  const failed = [];
+  try {
+    // 1) ไฟล์ที่ต้องโหลด (มอด/shader/resource pack) — ตรวจ sha1, ลองทุกลิงก์ที่ให้มา
+    const files = (Array.isArray(idx.files) ? idx.files : []).filter((f) => f && f.env?.client !== 'unsupported' && okRel(String(f.path || '').replace(/\\/g, '/')));
+    if (files.length > 3000) throw new Error('มอดแพคนี้มีไฟล์เยอะผิดปกติ');
+    let done = 0, i = 0;
+    const work = async () => {
+      while (i < files.length) {
+        const f = files[i++];
+        const rel = String(f.path).replace(/\\/g, '/');
+        const out = path.resolve(dir, rel);
+        if (!out.startsWith(dir + path.sep)) { done++; continue; }
+        const urls = (f.downloads || []).filter((u) => MR_HOSTS.test(u));
+        let ok = false, last = '';
+        for (const u of urls) {
+          try { await extras.dl(u, out, { size: f.fileSize, sha1: f.hashes?.sha1, label: path.basename(rel), log }); ok = true; break; }
+          catch (e) { if (e.cancelled) throw e; last = e.message; }
+        }
+        if (!ok) { failed.push(rel); log(`⚠ โหลด ${path.basename(rel)} ไม่สำเร็จ: ${last || 'ไม่มีลิงก์ที่เชื่อถือได้'}`, 'warn'); }
+        done++;
+        progress({ text: `กำลังลงมอดแพค ${done}/${files.length}: ${path.basename(rel).slice(0, 40)}`, percent: done / Math.max(1, files.length) });
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(6, files.length) }, work));
+    // 2) overrides/ แล้วตามด้วย client-overrides/ (ทับกันได้)
+    for (const pre of ['overrides/', 'client-overrides/']) {
+      const ents = z.getEntries().filter((e) => !e.isDirectory && e.entryName.startsWith(pre));
+      let total = 0, k = 0;
+      for (const e of ents) {
+        const rel = e.entryName.slice(pre.length);
+        if (!okRel(rel)) continue;
+        total += e.header.size; if (total > 4 * MAX_PACK) throw new Error('ไฟล์ข้างในใหญ่ผิดปกติ');
+        const out = path.resolve(dir, rel);
+        if (!out.startsWith(dir + path.sep)) continue;
+        await fsp.mkdir(path.dirname(out), { recursive: true });
+        await fsp.writeFile(out, e.getData());
+        if (++k % 40 === 0) progress({ text: `กำลังแตกไฟล์มอดแพค ${k}/${ents.length}` });
+      }
+    }
+  } catch (e) { await remove(m.id).catch(() => {}); throw e; }
+  if (meta.project) await update(m.id, { modpack: { project: meta.project, version: meta.version, number: meta.number } }).catch(() => {});
+  return { m, failed };
+}
+
+module.exports = { importMrpack, setImage,  list, get, create, update, touch, remove, files, toggle, del, addFiles, syncExtras, mcVersions, loaderVersions, exportPack, importPack };

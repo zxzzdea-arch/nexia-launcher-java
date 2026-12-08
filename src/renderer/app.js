@@ -264,7 +264,8 @@ function card(inst) {
   const t = document.createElement('div'); t.className = 't';
   t.innerHTML = `<div class="n">${esc(inst.name)}</div><div class="s">${esc(loaderName(inst.loader))} ${esc(inst.loader_version || '')}</div>`;
   body.append(t); c.append(body);
-  c.insertAdjacentHTML('beforeend', `<div class="foot"><span>Minecraft ${esc(inst.mc_version)}</span><span>${esc(ago(inst.lastPlayed))}</span></div>`);
+  c.insertAdjacentHTML('beforeend', `<div class="foot"><span>Minecraft ${esc(inst.mc_version)}</span><span class="fRam">RAM ${Math.round((inst.ram || inst.ram_mb || 4096) / 1024 * 10) / 10} GB</span><span>${esc(ago(inst.lastPlayed))}</span></div>`);
+  c.title = inst.name;
   const qp = document.createElement('button'); qp.className = 'qp'; qp.title = 'เล่น';
   qp.innerHTML = '<svg><use href="#i-play"/></svg>';
   qp.onclick = (e) => { e.stopPropagation(); play(inst.id); };
@@ -272,6 +273,35 @@ function card(inst) {
   c.onclick = () => go('instance', inst.id);
   return c;
 }
+// ---- มุมมองคลัง instance: ช่อง / แถว / ช่องเล็ก + เรียงตาม ----
+const VIEW = (() => { try { return JSON.parse(localStorage.getItem('nx.view') || '{}'); } catch { return {}; } })();
+const viewOf = (k) => ({ mode: VIEW[k]?.mode || 'grid', sort: VIEW[k]?.sort || (k === 'home' ? 'recent' : 'recent') });
+function setView(k, patch) { VIEW[k] = { ...viewOf(k), ...patch }; try { localStorage.setItem('nx.view', JSON.stringify(VIEW)); } catch {} syncViewBars(); }
+const GRID_OF = { home: 'homeGrid', lib: 'libGrid', custom: 'cGrid' };
+function syncViewBars() {
+  document.querySelectorAll('.viewBar').forEach((b) => {
+    const v = viewOf(b.dataset.for);
+    b.querySelectorAll('[data-v]').forEach((x) => x.classList.toggle('on', x.dataset.v === v.mode));
+    b.querySelectorAll('[data-s]').forEach((x) => x.classList.toggle('on', x.dataset.s === v.sort));
+    const g = $(GRID_OF[b.dataset.for]); if (g) { g.classList.toggle('list', v.mode === 'list'); g.classList.toggle('compact', v.mode === 'compact'); }
+  });
+}
+const verKey = (v) => String(v || '').split(/[.-]/).map((x) => String(parseInt(x, 10) || 0).padStart(4, '0')).join('.');
+function sortInst(list, k) {
+  const s = viewOf(k).sort, a = [...list];
+  if (s === 'name') a.sort((x, y) => String(x.name).localeCompare(String(y.name), 'th'));
+  else if (s === 'version') a.sort((x, y) => verKey(y.mc_version).localeCompare(verKey(x.mc_version)) || String(x.name).localeCompare(String(y.name), 'th'));
+  else if (k !== 'home') a.sort((x, y) => (y.lastPlayed || 0) - (x.lastPlayed || 0));
+  return a;
+}
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('.viewBar [data-v], .viewBar [data-s]'); if (!b) return;
+  const k = b.closest('.viewBar').dataset.for;
+  setView(k, b.dataset.v ? { mode: b.dataset.v } : { sort: b.dataset.s });
+  const g = $(GRID_OF[k]);
+  if (k === 'home') renderHome(); else if (k === 'lib') renderLibrary(); else renderCustom();
+  stagger(g);
+});
 function fillGrid(el, list, emptyText) {
   el.innerHTML = '';
   if (!list.length) { el.innerHTML = `<div class="empty">${esc(emptyText)}</div>`; return; }
@@ -316,12 +346,12 @@ function renderHome() {
   }
   renderHero();
   $('homeCount').textContent = `${S.data.instances.length} รายการ`;
-  fillGrid($('homeGrid'), S.data.instances.slice(0, 6), 'ยังไม่มี instance ที่คุณเข้าได้ — ติดต่อแอดมินเพื่อขอสิทธิ์');
+  fillGrid($('homeGrid'), sortInst(S.data.instances, 'home').slice(0, viewOf('home').mode === 'compact' ? 12 : 6), 'ยังไม่มี instance ที่คุณเข้าได้ — ติดต่อแอดมินเพื่อขอสิทธิ์');
 }
 function renderLibrary() {
   if (S.data.whitelisted === false) { $('libGrid').innerHTML = ''; $('libGrid').append(noAccessEl()); return; }
   const q = $('libSearch').value.trim().toLowerCase();
-  fillGrid($('libGrid'), S.data.instances.filter((i) => !q || i.name.toLowerCase().includes(q) || i.id.includes(q)), q ? 'ไม่พบ instance' : 'ยังไม่มี instance');
+  fillGrid($('libGrid'), sortInst(S.data.instances, 'lib').filter((i) => !q || i.name.toLowerCase().includes(q) || i.id.includes(q)), q ? 'ไม่พบ instance' : 'ยังไม่มี instance');
 }
 $('libSearch').oninput = renderLibrary;
 function renderRail() {
@@ -737,6 +767,7 @@ document.addEventListener('keydown', (e) => {
 $('libX').onclick = closeLib;
 $('libModal').onclick = (e) => { if (e.target.id === 'libModal') closeLib(); };
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('libModal').classList.contains('hide')) closeLib(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('packModal').classList.contains('hide')) closePack(); });
 $('libKinds').onclick = (e) => {
   const b = e.target.closest('[data-k]'); if (!b || b.dataset.k === L.kind) return;
   L.kind = b.dataset.k; L.sel = null;
@@ -1026,11 +1057,11 @@ function renderCustom() {
   const g = $('cGrid'); if (!g) return;
   g.innerHTML = '';
   if (!S.custom.length) {
-    g.innerHTML = '<div class="cEmpty">ยังไม่มี instance ของคุณ — กดสร้าง หรือนำเข้าไฟล์ .nxpack จากเพื่อน<br><button class="btn primary" id="cNew2">+ สร้าง instance</button></div>';
-    $('cNew2').onclick = () => openCModal();
+    g.innerHTML = '<div class="cEmpty">ยังไม่มี instance ของคุณ — กดสร้าง, ลงมอดแพคจาก Modrinth หรือนำเข้าไฟล์ .nxpack จากเพื่อน<br><div class="row" style="justify-content:center;margin-top:14px"><button class="btn ghost" id="cPack2">ลงมอดแพค</button><button class="btn primary" id="cNew2">+ สร้าง instance</button></div></div>';
+    $('cNew2').onclick = () => openCModal(); $('cPack2').onclick = openPack;
     return;
   }
-  S.custom.forEach((i, n) => { const c = card(i); c.style.setProperty('--i', n); g.append(c); });
+  sortInst(S.custom, 'custom').forEach((i, n) => { const c = card(i); c.style.setProperty('--i', n); g.append(c); });
 }
 // ---- สร้าง / แก้ไข ----
 const C = { edit: null, loader: 'fabric', mcList: [], seq: 0, img: {}, cur: {} };
@@ -1156,6 +1187,88 @@ async function doImport(file) {
   } catch (e) { toast(clean(e), true); }
 }
 $('cImport').onclick = () => doImport();
+// ---- มอดแพค Modrinth ----
+const P = { hits: [], sel: null, vers: null, pick: null, q: '', seq: 0, busy: false, total: 0, more: false };
+function openPack() {
+  const m = $('packModal'); m.classList.remove('hide'); requestAnimationFrame(() => m.classList.add('on'));
+  if (!P.hits.length) packSearch();
+  setTimeout(() => $('packQ').focus(), 50);
+}
+function closePack() { const m = $('packModal'); m.classList.remove('on'); setTimeout(() => m.classList.add('hide'), 250); }
+const packLink = (s) => (String(s).match(/modrinth\.com\/modpack\/([A-Za-z0-9_.-]{2,64})/i) || [])[1];
+async function packSearch(more) {
+  const seq = ++P.seq;
+  if (!more) $('packList').innerHTML = '<div class="libEmpty muted small"><span class="spin"></span> กำลังค้นหา…</div>';
+  try {
+    const slug = packLink(P.q);
+    if (slug && !more) { P.hits = [{ id: slug, title: slug, desc: 'จากลิงก์', icon: '', downloads: 0, loaders: [] }]; P.total = 1; renderPackHits(); pickPack(slug); return; }
+    const r = await nexia.packSearch({ query: P.q, offset: more ? P.hits.length : 0 });
+    if (seq !== P.seq) return;
+    P.hits = more ? P.hits.concat(r.hits) : r.hits; P.total = r.total; renderPackHits();
+  } catch (e) { if (seq === P.seq) $('packList').innerHTML = `<div class="libEmpty muted small" style="color:var(--bad)">${esc(clean(e))}</div>`; }
+  finally { P.more = false; }
+}
+const LNAME = { fabric: 'Fabric', forge: 'Forge', neoforge: 'NeoForge', quilt: 'Quilt' };
+function renderPackHits() {
+  $('packList').innerHTML = P.hits.map((h) => `<div class="libItem ${P.sel?.id === h.id ? 'on' : ''}" data-pid="${esc(h.id)}">
+      ${h.icon ? `<img src="${esc(h.icon)}" alt="" loading="lazy">` : '<div class="ph"></div>'}
+      <div style="min-width:0"><div class="t">${esc(h.title)}</div><div class="d">${esc(h.desc)}</div>
+      ${h.loaders.length ? `<div class="d">${h.loaders.map((l) => esc(LNAME[l] || l)).join(' / ')}${h.mc ? ' · ' + esc(h.mc) : ''}</div>` : ''}</div>
+      <div class="n">${h.downloads ? '↓ ' + fmtNum(h.downloads) : ''}</div></div>`).join('')
+    + (P.hits.length && P.hits.length < P.total ? '<div class="libMore"><span class="spin"></span> เลื่อนเพื่อโหลดเพิ่ม</div>' : '')
+    || '<div class="libEmpty muted small">ไม่เจอมอดแพค — ลองคำอื่น หรือวางลิงก์ Modrinth</div>';
+}
+async function pickPack(id) {
+  P.sel = P.hits.find((h) => h.id === id); P.vers = null; P.pick = null; renderPackHits(); renderPackSide();
+  const seq = ++P.seq;
+  try { const v = await nexia.packVersions(id); if (seq !== P.seq) return; P.vers = v; P.pick = v.recommended; renderPackSide(); }
+  catch (e) { if (seq === P.seq) { P.vers = { error: clean(e) }; renderPackSide(); } }
+}
+function renderPackSide() {
+  const el = $('packSide'), h = P.sel;
+  if (!h) { el.innerHTML = '<div class="libEmpty muted small">เลือกมอดแพคทางซ้ายเพื่อดูรุ่น</div>'; return; }
+  const head = `<h3>${esc(h.title)}</h3><div class="muted small">${esc(h.desc)}</div>`;
+  if (!P.vers) { el.innerHTML = head + '<div class="muted small"><span class="spin"></span> กำลังดูรุ่น…</div>'; return; }
+  if (P.vers.error) { el.innerHTML = head + `<div class="libWarn">${esc(P.vers.error)}</div>`; return; }
+  if (!P.vers.list.length) { el.innerHTML = head + '<div class="libWarn">มอดแพคนี้ไม่มีไฟล์ .mrpack ให้โหลด</div>'; return; }
+  const sel = P.vers.list.find((v) => v.id === P.pick), quilt = sel && sel.loaders.length && sel.loaders.every((l) => l === 'quilt');
+  el.innerHTML = head
+    + '<div class="libVers">' + P.vers.list.map((v) => `<label class="libVer ${P.pick === v.id ? 'on' : ''}"><input type="radio" name="packv" value="${esc(v.id)}" ${P.pick === v.id ? 'checked' : ''}>
+        <div style="min-width:0"><div class="vn">${esc(v.number)}${v.id === P.vers.recommended ? ' <span class="pill ok">แนะนำ</span>' : ''}${v.type !== 'release' ? ` <span class="pill no">${esc(v.type)}</span>` : ''}</div>
+        <div class="vm">Minecraft ${esc(v.games.slice(0, 3).join(', '))} · ${esc(v.loaders.map((l) => LNAME[l] || l).join(', '))}</div></div><span class="vm">${fmtSize(v.size || 0)}</span></label>`).join('') + '</div>'
+    + (quilt ? '<div class="libWarn">รุ่นนี้ใช้ Quilt — Nexia ยังไม่รองรับ</div>' : '')
+    + `<button class="btn go" id="packGo" ${!P.pick || P.busy || quilt ? 'disabled' : ''}>${P.busy ? '<span class="spin"></span> กำลังลง… (ดูความคืบหน้าที่แถบล่าง)' : 'ลงเป็น instance ใหม่'}</button>`;
+}
+async function packDone(m) {
+  if (!m) return;
+  await loadCustom();
+  toast(m.failed?.length ? `ลง ${m.name} แล้ว — มี ${m.failed.length} ไฟล์โหลดไม่สำเร็จ (ดูใน Log)` : 'ลงมอดแพคแล้ว: ' + m.name, !!m.failed?.length);
+  closePack(); go('instance', m.id);
+}
+async function packInstall() {
+  if (!P.pick || P.busy) return;
+  P.busy = true; renderPackSide();
+  try { await packDone(await nexia.packInstall(P.pick)); }
+  catch (e) { toast(clean(e), true); if (isAV(e)) openAV(clean(e)); }
+  finally { P.busy = false; renderPackSide(); }
+}
+$('cPack').onclick = openPack;
+$('packX').onclick = closePack;
+$('packModal').addEventListener('click', (e) => { if (e.target.id === 'packModal') closePack(); });
+$('packFile').onclick = async () => {
+  if (P.busy) return;
+  P.busy = true; renderPackSide();
+  try { await packDone(await nexia.packFile()); }
+  catch (e) { toast(clean(e), true); if (isAV(e)) openAV(clean(e)); }
+  finally { P.busy = false; renderPackSide(); }
+};
+let packT;
+$('packQ').oninput = () => { clearTimeout(packT); packT = setTimeout(() => { P.q = $('packQ').value.trim(); P.sel = null; renderPackSide(); packSearch(); }, 350); };
+$('packList').onclick = (e) => { const it = e.target.closest('[data-pid]'); if (it) pickPack(it.dataset.pid); };
+$('packList').addEventListener('scroll', () => { const l = $('packList'); if (!P.more && P.hits.length < P.total && l.scrollTop + l.clientHeight >= l.scrollHeight - 220) { P.more = true; packSearch(true); } }, { passive: true });
+$('packSide').addEventListener('change', (e) => { if (e.target.name === 'packv') { P.pick = e.target.value; renderPackSide(); } });
+$('packSide').addEventListener('click', (e) => { if (e.target.closest('#packGo')) packInstall(); });
+syncViewBars();
 nexia.onImportProgress((p) => { if (p.done) okStatus(); else status(p.text + (typeof p.percent === 'number' ? ` · ${Math.round(p.percent * 100)}%` : ''), 'on'); });
 nexia.onOpenPack((file) => {
   const name = String(file).split(/[\\/]/).pop();

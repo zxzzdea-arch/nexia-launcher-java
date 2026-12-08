@@ -30,7 +30,11 @@
   <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></symbol>
   <symbol id="i-ver" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 16V8M8.5 11.5 12 8l3.5 3.5"/></symbol>
   <symbol id="i-wrench" viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0 5 5l-9.4 9.4a2.1 2.1 0 0 1-3-3l9.4-9.4a4 4 0 0 0-2-2z"/><path d="M14.7 6.3 17 4l3 3-2.3 2.3"/></symbol>
-  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-vgrid" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/><rect x="13" y="4" width="7" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/><rect x="4" y="13" width="7" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/><rect x="13" y="13" width="7" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+<symbol id="i-vlist" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="5" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/><rect x="4" y="14" width="16" height="5" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+<symbol id="i-vsmall" viewBox="0 0 24 24"><g fill="currentColor"><rect x="4" y="4" width="4" height="4" rx="1"/><rect x="10" y="4" width="4" height="4" rx="1"/><rect x="16" y="4" width="4" height="4" rx="1"/><rect x="4" y="10" width="4" height="4" rx="1"/><rect x="10" y="10" width="4" height="4" rx="1"/><rect x="16" y="10" width="4" height="4" rx="1"/><rect x="4" y="16" width="4" height="4" rx="1"/><rect x="10" y="16" width="4" height="4" rx="1"/><rect x="16" y="16" width="4" height="4" rx="1"/></g></symbol>
+<symbol id="i-pack" viewBox="0 0 24 24"><path d="M12 3 4 7v10l8 4 8-4V7z M4 7l8 4 8-4 M12 11v10" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
   <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></symbol>
   <symbol id="i-box" viewBox="0 0 24 24"><path d="M21 8 12 3 3 8v8l9 5 9-5zM3 8l9 5 9-5M12 13v8"/></symbol>
   <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8zM14 3v5h5"/></symbol>
@@ -101,7 +105,9 @@
             <span class="rTxt">รีเฟรช</span></button>
         </div>
         <div class="hero" id="hero"></div>
-        <div class="sectionHead"><h3>คลัง Instance</h3><span class="muted small" id="homeCount"></span><a class="link" data-go="library">ดูทั้งหมด →</a></div>
+        <div class="sectionHead"><h3>คลัง Instance</h3><span class="muted small" id="homeCount"></span><div class="viewBar" data-for="home">
+            <div class="seg vMode" title="มุมมอง"><button data-v="grid" title="แบบช่อง"><svg><use href="#i-vgrid"/></svg></button><button data-v="list" title="แบบแถวเรียงลงมา"><svg><use href="#i-vlist"/></svg></button><button data-v="compact" title="แบบช่องเล็ก"><svg><use href="#i-vsmall"/></svg></button></div>
+          </div><a class="link" data-go="library">ดูทั้งหมด →</a></div>
         <div class="grid" id="homeGrid"></div>
       </section>
 
@@ -109,7 +115,10 @@
       <section class="view hide" id="v-library">
         <div class="pageHead">
           <div><div class="eyebrow caps">LIBRARY</div><h1>Instances</h1></div>
-          <div class="search"><svg><use href="#i-search"/></svg><input id="libSearch" placeholder="ค้นหา instance..."></div>
+          <div class="row"><div class="viewBar" data-for="lib">
+            <div class="seg vSort" title="เรียงตาม"><button data-s="recent">เล่นล่าสุด</button><button data-s="name">ชื่อ</button><button data-s="version">เวอร์ชัน</button></div>
+            <div class="seg vMode" title="มุมมอง"><button data-v="grid" title="แบบช่อง"><svg><use href="#i-vgrid"/></svg></button><button data-v="list" title="แบบแถวเรียงลงมา"><svg><use href="#i-vlist"/></svg></button><button data-v="compact" title="แบบช่องเล็ก"><svg><use href="#i-vsmall"/></svg></button></div>
+          </div><div class="search"><svg><use href="#i-search"/></svg><input id="libSearch" placeholder="ค้นหา instance..."></div></div>
         </div>
         <div class="grid" id="libGrid"></div>
       </section>
@@ -118,8 +127,10 @@
       <section class="view hide" id="v-custom">
         <div class="pageHead">
           <div><div class="eyebrow caps cEyebrow">CUSTOM · ของฉัน</div><h1>Instance ของฉัน</h1>
-            <p class="muted small" style="margin:4px 0 0">สร้าง instance ของคุณเอง เลือกเวอร์ชัน ลงมอด แล้วส่งออกเป็นไฟล์ .nxpack ให้เพื่อนเปิดได้</p></div>
-          <div class="row"><button class="btn ghost" id="cImport"><svg><use href="#i-upload"/></svg>นำเข้า .nxpack</button><button class="btn primary" id="cNew"><svg><use href="#i-plus"/></svg>สร้าง instance</button></div>
+            <p class="muted small" style="margin:4px 0 0">สร้าง instance เอง หรือลงมอดแพคจาก Modrinth (.mrpack) แล้วส่งออกเป็นไฟล์ .nxpack ให้เพื่อนเปิดได้</p></div>
+          <div class="cActs"><div class="viewBar" data-for="custom">
+            <div class="seg vMode" title="มุมมอง"><button data-v="grid" title="แบบช่อง"><svg><use href="#i-vgrid"/></svg></button><button data-v="list" title="แบบแถวเรียงลงมา"><svg><use href="#i-vlist"/></svg></button><button data-v="compact" title="แบบช่องเล็ก"><svg><use href="#i-vsmall"/></svg></button></div>
+          </div><span class="vSep"></span><button class="btn ghost" id="cImport"><svg><use href="#i-upload"/></svg>นำเข้า .nxpack</button><button class="btn ghost" id="cPack"><svg><use href="#i-pack"/></svg>ลงมอดแพค</button><button class="btn primary" id="cNew"><svg><use href="#i-plus"/></svg>สร้าง instance</button></div>
         </div>
         <div class="grid" id="cGrid"></div>
       </section>
@@ -163,10 +174,13 @@
             <div class="search"><svg><use href="#i-search"/></svg><input id="contentSearch" placeholder="ค้นหามอด / ไฟล์..."></div>
             <div class="seg" id="contentKinds"></div>
             <span class="muted small" id="contentCount"></span>
+            <div class="ctActs">
             <button class="btn sm ghost icon" id="contentReload" title="รีโหลดรายการ (มอดที่หาย / ลงใหม่)"><svg><use href="#i-refresh"/></svg></button>
+            <span class="vSep"></span>
             <button class="btn sm ghost customOnly" id="cAddFiles"><svg><use href="#i-plus"/></svg>เพิ่มไฟล์มอด</button>
             <button class="btn sm ghost serverOnly" id="repairBtn" title="ตรวจไฟล์มอดทุกตัวกับเซิร์ฟเวอร์ ตัวไหนเสียหรือหายจะโหลดใหม่ให้">ซ่อมมอด</button>
             <button class="btn sm" id="libOpen" title="ลงมอด / shader / resource pack เพิ่มจาก Modrinth"><svg><use href="#i-search"/></svg>คลังเสริม</button>
+            </div>
           </div>
           <div class="modIssues hide" id="modIssues"></div>
           <div class="table" id="contentList"></div>
@@ -435,6 +449,19 @@
     <div class="libMain">
       <div class="libList" id="libList"></div>
       <div class="libSide" id="libSide"><div class="libEmpty muted small">เลือกรายการทางซ้ายเพื่อดูรุ่นที่ลงได้</div></div>
+    </div>
+  </div>
+</div>
+<div class="skinModal hide" id="packModal" role="dialog" aria-modal="true" aria-label="ลงมอดแพค">
+  <div class="libBox">
+    <div class="libTop">
+      <div><b>ลงมอดแพค</b><div class="muted small">จาก Modrinth — สร้างเป็น instance ใหม่ในหน้า "Instance ของฉัน" (Fabric / Forge / NeoForge)</div></div>
+      <div class="row"><button class="btn sm ghost" id="packFile"><svg><use href="#i-upload"/></svg>เปิดไฟล์ .mrpack</button><button class="btn icon sm" id="packX" title="ปิด">✕</button></div>
+    </div>
+    <div class="libBar"><div class="search" style="flex:1"><svg><use href="#i-search"/></svg><input id="packQ" placeholder="ค้นหามอดแพค หรือวางลิงก์ modrinth.com/modpack/..."></div></div>
+    <div class="libMain">
+      <div class="libList" id="packList"></div>
+      <div class="libSide" id="packSide"><div class="libEmpty muted small">เลือกมอดแพคทางซ้ายเพื่อดูรุ่น</div></div>
     </div>
   </div>
 </div>

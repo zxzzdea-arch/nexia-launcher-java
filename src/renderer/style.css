@@ -660,3 +660,46 @@ html[data-tone="warm"]{--bg:#0f0c0a;--bg2:#141009;--card:#19140f;--card2:#201a14
 .netRow{display:grid;grid-template-columns:10px minmax(0,1fr) minmax(64px,auto);gap:10px;align-items:center;padding:7px 12px;font-size:12px;border-top:1px solid #ffffff08}
 .netRow i{width:8px;height:8px;border-radius:50%;background:#86e3b0}.netRow.bad i{background:#ff6b6b}
 .netRow .nh{display:block;color:var(--mute,#888);font-size:10.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.netRow .nm{max-width:240px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.netRow .nm{text-align:right;color:var(--mute,#888)}.netRow.bad .nm{color:#ff9a9a}
+
+/* ---- 1.8.7: มุมมองคลัง instance ---- */
+.viewBar{display:flex;gap:8px;align-items:center}
+.viewBar .seg button{display:grid;place-items:center;min-height:26px}
+.viewBar .vMode button{padding:5px 9px}
+.viewBar .vMode svg{width:15px;height:15px}
+.sectionHead .viewBar{margin-left:auto}
+.sectionHead .viewBar + .link{margin-left:14px}
+.vSep{width:1px;height:22px;background:var(--line2);flex:none;margin:0 4px}
+.cActs{display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:flex-end}
+.ctActs{display:flex;align-items:center;gap:10px;margin-left:auto}
+.contentHead{flex-wrap:wrap;row-gap:10px}
+.contentHead .muted{margin-left:0}
+.contentHead #libOpen{margin-left:0}
+.ctActs .vSep{height:18px;margin:0 2px}
+#railCustom{display:flex;flex-direction:column;gap:8px}
+.railSep{margin:12px 0}
+/* แถวเรียงลงมา */
+.grid.list{grid-template-columns:1fr;gap:10px}
+.grid.list .icard{display:grid;grid-template-columns:150px 1fr auto;align-items:center;min-height:84px}
+.grid.list .icard:hover{transform:translateX(4px)}
+.grid.list .icard .cover{height:100%;min-height:84px;grid-row:1}
+.grid.list .icard .cover .glyph{font-size:110px}
+.grid.list .icard .pill{font-size:10px}
+.grid.list .icard .body{margin:0;padding:0 18px;align-items:center;grid-column:2;grid-row:1}
+.grid.list .icard .instIcon{width:46px;height:46px;border-width:0}
+.grid.list .icard .foot{border:0;padding:0 72px 0 0;gap:22px;grid-column:3;grid-row:1}
+.grid.list .icard .qp{top:50%;right:16px;margin-top:-20px;opacity:1;transform:none;width:38px;height:38px}
+.grid.list .icard .kindTag{top:8px;left:8px}
+/* ช่องเล็ก */
+.grid.compact{grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
+.grid.compact .icard .cover{height:62px}
+.grid.compact .icard .cover .glyph{font-size:90px}
+.grid.compact .icard .body{padding:0 12px 12px;margin-top:-20px;gap:9px}
+.grid.compact .icard .instIcon{width:40px;height:40px;border-radius:11px}
+.grid.compact .icard .n{font-size:13px}
+.grid.compact .icard .s{font-size:11px}
+.grid.compact .icard .foot,.grid.compact .icard .kindTag,.grid.compact .icard .pill{display:none}
+.grid.compact .icard .qp{top:40px;width:32px;height:32px;right:10px}
+.fRam{display:none}
+.grid.list .fRam{display:inline}
+@media (max-width:900px){.grid.list .icard{grid-template-columns:110px 1fr}.grid.list .icard .foot{display:none}}
+.cActs{flex-wrap:nowrap}.cActs .btn{white-space:nowrap}

@@ -48,7 +48,10 @@ async fn main() {
         let o = InstallOpts { game_dir: &dir, inst: &ir, have_ids: &[], no_mods: false, no_deps: false, log: &log };
         let (item, added) = extras::install(&o, vs["recommended"].as_str().unwrap(), 0).await.unwrap();
         check!(dir.join("mods").join(&item.file).exists(), "ลง Mod Menu ลง mods/ ตรง ๆ (Custom) · ลงรวม: {added:?}");
-        check!(added.len() >= 2 && extras::read_list(&dir).iter().any(|x| x.slug == "fabric-api"), "ลงมอดที่ต้องใช้ร่วม (Fabric API) ให้เอง");
+        let se = extras::versions("sodium-extra", "mod", &ir).await.unwrap();
+        let (_, added2) = extras::install(&o, se["recommended"].as_str().unwrap(), 0).await.unwrap();
+        let l = extras::read_list(&dir);
+        check!(l.iter().any(|x| x.slug == "sodium") && l.iter().any(|x| x.slug == "fabric-api"), "ลง Sodium Extra แล้วลงมอดที่ต้องใช้ร่วม (Sodium + Fabric API) ให้เอง: {added2:?}");
         check!(item.ids.iter().any(|i| i == "modmenu"), "อ่าน mod id จาก jar ได้ {:?}", item.ids);
         let sh = extras::search("shader", "complementary", &ir, 0).await.unwrap();
         let sid = sh["hits"][0]["id"].as_str().unwrap().to_string();

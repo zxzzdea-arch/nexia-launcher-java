@@ -137,7 +137,7 @@ pub async fn sync_files(ctx: &Ctx, acc: &Account, token: TokenFn, inst_id: &str,
         let mut fresh: Option<Vec<RemoteFile>> = None;
         api::base(true).await;
         if let Some(t) = token().await {
-            match api::get(&t, &format!("/instances/{}/manifest", enc(inst_id))).await {
+            match api::get(&acc.name, &acc.uuid, &t, &format!("/instances/{}/manifest", enc(inst_id))).await {
                 Ok(m) => fresh = serde_json::from_value(m["files"].clone()).ok(),
                 Err(e) => ctx.warn(format!("⚠ ดึงรายการไฟล์ใหม่ไม่ได้: {}", e.message)),
             }

@@ -47,12 +47,12 @@ pub fn other_base(b: &str) -> String { let bs = bases(); bs.iter().find(|x| *x !
 
 fn now_ms() -> u128 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0) }
 
-/// GET /api<path> พร้อม token ผู้เล่น (Minecraft access token)
-pub async fn get(token: &str, path: &str) -> Result<serde_json::Value> {
+/// GET /api<path> พร้อม token ผู้เล่น (Minecraft access token) + ชื่อ/uuid ที่เซิร์ฟใช้เทียบกับ token
+pub async fn get(name: &str, uuid: &str, token: &str, path: &str) -> Result<serde_json::Value> {
     let tries = 3;
     for i in 1..=tries {
         let b = base(i > 1).await;
-        let res = client().get(format!("{b}/api{path}")).bearer_auth(token).timeout(Duration::from_secs(20)).send().await;
+        let res = client().get(format!("{b}/api{path}")).bearer_auth(token).header("X-Nexia-Name", url::form_urlencoded::byte_serialize(name.as_bytes()).collect::<String>().replace('+', "%20")).header("X-Nexia-Uuid", uuid).timeout(Duration::from_secs(20)).send().await;
         let res = match res {
             Ok(r) => r,
             Err(e) => {

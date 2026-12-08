@@ -16,7 +16,7 @@ class H(http.server.BaseHTTPRequestHandler):
         u=urllib.parse.urlparse(s.path); q=urllib.parse.parse_qs(u.query)
         if u.path=="/api/latest": return s.send(200,b'{"version":"x"}',"application/json")
         if u.path.endswith("/manifest"):
-            if s.headers.get("Authorization")!="Bearer TOK": return s.send(401,b'{"error":"no"}',"application/json")
+            if s.headers.get("Authorization")!="Bearer TOK" or s.headers.get("X-Nexia-Uuid")!="u-1": return s.send(401,b'{"error":"LOGIN_EXPIRED"}',"application/json")
             return s.send(200,json.dumps({"files":files(True)}).encode(),"application/json")
         if u.path.endswith("/file"):
             if s.headers.get("Authorization")!="Bearer TOK" or s.headers.get("X-Nexia-Uuid")!="u-1": return s.send(401,b"")

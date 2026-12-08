@@ -277,5 +277,10 @@ mod send_check {
         let o: crate::game::LaunchOpts = unimplemented!();
         is_send(&crate::game::prepare(&ctx, &o));
         is_send(&crate::java::resolve(&ctx, None, None, None));
+        is_send(&crate::auth::session());
+        is_send(&crate::custom::import_mrpack(&ctx, std::path::Path::new("x"), &Default::default()));
+        is_send(&crate::custom::import_pack(&ctx, std::path::Path::new("x")));
+        let io: crate::extras::InstallOpts = unimplemented!();
+        is_send(&crate::extras::install(&io, "v", 0));
     }
 }

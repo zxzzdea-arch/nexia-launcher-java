@@ -2,6 +2,10 @@
 //! คอมไพล์เป็นโค้ดเครื่อง ไม่มีซอสโค้ดให้แกะเหมือน app.asar ของ Electron
 
 pub mod api;
+pub mod auth;
+pub mod custom;
+pub mod discord;
+pub mod extras;
 pub mod crypto;
 pub mod download;
 pub mod error;
@@ -11,6 +15,7 @@ pub mod java;
 pub mod keys;
 pub mod paths;
 pub mod report;
+pub mod settings;
 pub mod state;
 pub mod sync;
 pub mod vault;

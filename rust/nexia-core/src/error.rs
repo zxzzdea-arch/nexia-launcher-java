@@ -15,6 +15,7 @@ impl Error {
     pub fn cancelled() -> Self { Self { message: "CANCELLED".into(), fatal: true, cancelled: true } }
     /// ข้อความนี้เกี่ยวกับโปรแกรมกันไวรัส (ให้หน้าจอเด้งวิธีแก้)
     pub fn is_av(&self) -> bool { self.message.contains("[AV]") }
+    pub fn prefixed_if(self, p: &str) -> Self { if self.cancelled || self.message.contains(p) { self } else { self.prefixed(p) } }
     pub fn prefixed(self, p: &str) -> Self { Self { message: format!("{p}: {}", self.message), ..self } }
 }
 

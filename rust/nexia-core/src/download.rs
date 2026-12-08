@@ -146,7 +146,13 @@ async fn try_once(url: &str, dest: &Path, part: &Path, out: &Path, o: &Opts<'_>,
     let len = tokio::fs::metadata(part).await?.len();
     if let Some(sz) = o.size {
         if len != sz {
-            if len > sz { let _ = tokio::fs::remove_file(part).await; }
+            if len > sz {
+                // ได้ไฟล์เกินขนาด = ไฟล์บนเซิร์ฟไม่ใช่ตัวเดียวกับในรายการ (แอดมินเพิ่งอัปทับ) — ไม่ต้องลองซ้ำหลายรอบ
+                let _ = tokio::fs::remove_file(part).await;
+                *bad_hash += 1;
+                if *bad_hash >= 2 { return Err(Error::fatal(format!("ไฟล์บนเซิร์ฟเวอร์ไม่ตรงกับรายการ (SHA1 ไม่ตรง · ขนาด {len}/{sz})"))); }
+                return Err(Error::msg(format!("ขนาดไฟล์ไม่ตรง ({len}/{sz} bytes) โหลดใหม่ทั้งไฟล์")));
+            }
             return Err(Error::msg(format!("ไฟล์ไม่ครบ ({len}/{sz} bytes)")));
         }
     }

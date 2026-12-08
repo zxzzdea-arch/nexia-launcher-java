@@ -5,9 +5,14 @@ pub mod api;
 pub mod crypto;
 pub mod download;
 pub mod error;
+pub mod fetch;
+pub mod game;
+pub mod java;
 pub mod keys;
 pub mod paths;
+pub mod report;
 pub mod state;
+pub mod sync;
 pub mod vault;
 pub mod zipmark;
 

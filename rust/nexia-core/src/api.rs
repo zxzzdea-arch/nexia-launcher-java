@@ -7,6 +7,13 @@ use std::time::{Duration, Instant};
 
 pub const BASES: [&str; 2] = ["https://nexia-launcher-api.zxzzdea.workers.dev", "https://nexiateam.site"];
 
+/// เซิร์ฟเวอร์ที่ใช้ — ตัวทดสอบ (debug build เท่านั้น) ชี้ไปเซิร์ฟจำลองได้ด้วย NEXIA_API_TEST
+fn bases() -> [String; 2] {
+    #[cfg(debug_assertions)]
+    if let Ok(u) = std::env::var("NEXIA_API_TEST") { return [u.clone(), u]; }
+    [BASES[0].to_string(), BASES[1].to_string()]
+}
+
 static BASE: Mutex<Option<(String, Instant)>> = Mutex::new(None);
 
 async fn ping(u: &str) -> Result<String> {
@@ -20,8 +27,9 @@ pub async fn base(force: bool) -> String {
     if !force {
         if let Some((b, t)) = BASE.lock().unwrap().as_ref() { if t.elapsed() < Duration::from_secs(600) { return b.clone(); } }
     }
-    let a = ping(BASES[0]);
-    let b = async { tokio::time::sleep(Duration::from_millis(700)).await; ping(BASES[1]).await };
+    let bs = bases();
+    let a = ping(&bs[0]);
+    let b = async { tokio::time::sleep(Duration::from_millis(700)).await; ping(&bs[1]).await };
     tokio::pin!(a, b);
     let mut fails = 0;
     let chosen = loop {
@@ -29,13 +37,13 @@ pub async fn base(force: bool) -> String {
             r = &mut a, if fails & 1 == 0 => match r { Ok(u) => break u, Err(_) => fails |= 1 },
             r = &mut b, if fails & 2 == 0 => match r { Ok(u) => break u, Err(_) => fails |= 2 },
         }
-        if fails == 3 { break BASES[0].to_string(); }
+        if fails == 3 { break bs[0].clone(); }
     };
     *BASE.lock().unwrap() = Some((chosen.clone(), Instant::now()));
     chosen
 }
 
-pub fn other_base(b: &str) -> String { BASES.iter().find(|x| **x != b).unwrap_or(&BASES[0]).to_string() }
+pub fn other_base(b: &str) -> String { let bs = bases(); bs.iter().find(|x| *x != b).unwrap_or(&bs[0]).clone() }
 
 fn now_ms() -> u128 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0) }
 

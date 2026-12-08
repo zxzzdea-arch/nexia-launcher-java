@@ -84,6 +84,10 @@
   .wlHead{display:flex;align-items:center;gap:14px;margin-bottom:6px}
   .wlHead img,.wlHead .ph{width:48px;height:48px;border-radius:12px;object-fit:cover;background:#222;display:grid;place-items:center;font-weight:700;font-size:20px}
   .wlOpen{border:1px solid #3b3b20;background:#1b1a10;color:#e8d27a;border-radius:10px;padding:10px 12px;margin:10px 0;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.dirChips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.dirChips button{font:inherit;font-size:12px;padding:4px 10px;border-radius:999px;border:1px solid var(--line,#2a2a30);background:transparent;color:inherit;cursor:pointer;opacity:.8}
+.dirChips button:hover{opacity:1}
+.dirChips button.on{background:#fff;border-color:#fff;color:#0b0b0d;font-weight:600;opacity:1}
 </style>
 </head>
 <body>
@@ -209,15 +213,18 @@
     <div class="card hide" id="filePanel">
       <div class="flex"><h2 style="margin:0">ไฟล์ของ <span id="fileInstName"></span></h2><button class="btn ghost" id="closeFiles" style="margin-left:auto">ปิด</button></div>
       <div class="row" style="margin-top:8px">
-        <div><label>อัปโหลดเข้าโฟลเดอร์</label>
-          <select id="upDir"><option>mods</option><option>config</option><option>resourcepacks</option><option>shaderpacks</option><option>kubejs</option><option value="">(root ของ instance)</option></select></div>
+        <div><label>อัปโหลดเข้าโฟลเดอร์ <span class="muted" style="font-weight:400">· พิมพ์ชื่อโฟลเดอร์อะไรก็ได้ เว้นว่าง = นอกสุดของ instance</span></label>
+          <input id="upDir" value="mods" list="upDirList" placeholder="(นอกสุดของ instance)" autocomplete="off" spellcheck="false">
+          <datalist id="upDirList"><option value="mods"><option value="config"><option value="defaultconfigs"><option value="tacz"><option value="kubejs"><option value="resourcepacks"><option value="shaderpacks"><option value="schematics"><option value="emotes"></datalist>
+          <div class="dirChips" id="upDirChips"></div>
+          <div class="muted" id="upDirHint" style="font-size:12px;margin-top:6px"></div></div>
         <div><label>เลือกไฟล์</label><input type="file" id="upFiles" multiple></div>
         <div><label>หรือเลือกทั้งโฟลเดอร์ (เก็บโครงสร้างย่อย)</label><input type="file" id="upFolder" webkitdirectory></div>
       </div>
       <label class="flex muted" style="margin-top:12px;gap:8px;font-size:13px"><input type="checkbox" id="upReplace" checked style="width:auto"> อัปมอดเวอร์ชันใหม่ → ลบเวอร์ชันเก่าของมอดเดียวกันให้อัตโนมัติ</label>
       <div class="flex" style="margin-top:12px"><button class="btn" id="doUpload">อัปโหลด</button><span class="muted" id="upState"></span></div>
       <div class="bar"><i id="upBar"></i></div>
-      <p class="muted">ไฟล์ใน <code>mods/</code> ของผู้เล่นที่ไม่มีในลิสต์นี้จะถูกลบตอนอัปเดต (กันใส่มอดเอง) ไฟล์ละไม่เกิน 100MB</p>
+      <p class="muted">ไฟล์ทุกโฟลเดอร์ (mods, config, tacz ฯลฯ) จะถูกส่งไปที่เครื่องผู้เล่นตามตำแหน่งเดียวกันตอนกดเล่น · ไฟล์ที่ผู้เล่นใส่เองไม่โดนลบ · ไฟล์ละไม่เกิน 100MB</p>
       <div class="flex fbar">
         <input id="fileSearch" placeholder="ค้นหาไฟล์..." style="max-width:240px">
         <select id="fileDir" style="max-width:180px"><option value="">ทุกโฟลเดอร์</option></select>
@@ -554,8 +561,33 @@ $('fileDl').onclick = guard(async () => {
   } finally { b.textContent = '⬇ โหลดที่เลือก'; renderFiles(); }
 });
 async function sha1(buf){ return [...new Uint8Array(await crypto.subtle.digest('SHA-1', buf))].map(b => b.toString(16).padStart(2,'0')).join(''); }
+// ---------- โฟลเดอร์ปลายทาง ----------
+const DIR_INFO = {
+  mods: 'มอด (.jar) — เก็บเข้ารหัสในเครื่องผู้เล่น ถอดเฉพาะตอนเล่น',
+  config: 'ไฟล์ตั้งค่าของมอด',
+  defaultconfigs: 'ค่าเริ่มต้นของมอด (Forge ใช้ตอนสร้างโลกใหม่)',
+  tacz: 'แพ็กปืน TaCZ (.zip) — วางทั้งไฟล์ zip ได้เลย',
+  kubejs: 'สคริปต์ KubeJS — เลือกทั้งโฟลเดอร์เพื่อเก็บโครงสร้างย่อย',
+  resourcepacks: 'รีซอร์สแพ็ก (.zip)', shaderpacks: 'เชดเดอร์ (.zip)', schematics: 'ไฟล์ schematic', emotes: 'ท่าทาง (Emotecraft)',
+  '': 'นอกสุดของ instance เช่น options.txt, servers.dat',
+};
+const DIR_CHIPS = ['mods', 'config', 'tacz', 'defaultconfigs', 'kubejs', 'resourcepacks', 'shaderpacks', ''];
+function upDir() {
+  const v = $('upDir').value.trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '').replace(/\/{2,}/g, '/');
+  if (v && (!/^[A-Za-z0-9._ -]+(\/[A-Za-z0-9._ -]+)*$/.test(v) || v.split('/').some((x) => x === '.' || x === '..'))) throw new Error('ชื่อโฟลเดอร์ใช้ได้แค่ A-Z 0-9 . _ - และ / คั่นโฟลเดอร์ย่อย');
+  return v;
+}
+function renderDirChips() {
+  let v = ''; try { v = upDir(); } catch { v = null; }
+  $('upDirChips').innerHTML = DIR_CHIPS.map((d) => `<button type="button" data-dir="${d}" class="${v === d ? 'on' : ''}">${d || '(นอกสุด)'}</button>`).join('');
+  const top = (v || '').split('/')[0];
+  $('upDirHint').textContent = v === null ? '⚠ ชื่อโฟลเดอร์ไม่ถูกต้อง' : `ไฟล์จะไปอยู่ที่: .minecraft/${v ? v + '/' : ''}ชื่อไฟล์` + (DIR_INFO[v] || DIR_INFO[top] ? ' — ' + (DIR_INFO[v] || DIR_INFO[top]) : '');
+}
+$('upDir').oninput = renderDirChips;
+$('upDirChips').onclick = (e) => { const b = e.target.closest('[data-dir]'); if (!b) return; $('upDir').value = b.dataset.dir; renderDirChips(); };
+renderDirChips();
 $('doUpload').onclick = guard(async () => {
-  const dir = $('upDir').value;
+  const dir = upDir();
   const jobs = [];
   for (const f of $('upFiles').files) jobs.push({ file: f, path: (dir ? dir + '/' : '') + f.name });
   for (const f of $('upFolder').files) {

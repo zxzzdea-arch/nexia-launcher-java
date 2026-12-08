@@ -789,7 +789,8 @@ html[data-tone="warm"]{--bg:#0f0c0a;--bg2:#141009;--card:#19140f;--card2:#201a14
 }
 
 /* วิดีโอแบนเนอร์ */
-.artVid{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
+.artVid{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;opacity:0;transition:opacity .5s ease}
+.artVid.ready{opacity:1}
 .cPic{position:relative;overflow:hidden}
 .cPicVid{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none}
 .cPic .cPicX{z-index:2}

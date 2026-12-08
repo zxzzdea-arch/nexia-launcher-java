@@ -52,6 +52,21 @@ function status(text, state) { $('sbText').textContent = text; $('sbDot').classN
 
 // ---------- generative art ----------
 function hash(s) { let h = 2166136261; for (const c of String(s)) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; }
+// ภาพเฟรมแรกของวิดีโอแบนเนอร์ (จำไว้ในเครื่อง) — เปิดหน้าแล้วเห็นแบนเนอร์ทันที ไม่เห็นไอคอนแวบ
+const POSTER = new Map();
+const posterKey = (inst) => 'nx.poster.' + inst.id + '.' + ((String(inst.banner_src || inst.banner_url).match(/[?&]v=([\w.]+)/) || [])[1] || '');
+function posterGet(k) { if (POSTER.has(k)) return POSTER.get(k); try { const v = localStorage.getItem(k); if (v) POSTER.set(k, v); return v; } catch { return null; } }
+function posterSave(k, v) {
+  try {
+    const w = 640, h = Math.round(w * (v.videoHeight || 9) / (v.videoWidth || 16));
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    c.getContext('2d').drawImage(v, 0, 0, w, h);
+    const url = c.toDataURL('image/jpeg', 0.72);
+    POSTER.set(k, url);
+    for (let i = localStorage.length - 1; i >= 0; i--) { const x = localStorage.key(i); if (x && x.startsWith(k.replace(/\.[^.]*$/, '.')) && x !== k) localStorage.removeItem(x); }
+    localStorage.setItem(k, url);
+  } catch {}
+}
 const isVid = (u) => /[?&]t=video\b|^data:video\/|\.(mp4|webm)(\?|$)/i.test(String(u || ''));
 // วิดีโอแบนเนอร์: หน้า instance เล่นเอง, การ์ดเล่นตอนชี้เมาส์ (กันเครื่องหน่วงถ้ามีหลายอัน)
 function artEl(inst, cls = 'art', mode = 'hover') {
@@ -66,11 +81,16 @@ function artEl(inst, cls = 'art', mode = 'hover') {
   d.className = cls;
   const src = inst.banner_url || inst.icon_url;
   if (inst.banner_url && isVid(inst.banner_url)) {
+    // ไม่ใช้ไอคอนเป็นปก — ใช้ภาพเฟรมแรกที่จำไว้ (ถ้ามี) แล้ววิดีโอค่อยเฟดขึ้นมาตอนเล่นได้
+    const pk = posterKey(inst), poster = posterGet(pk);
+    if (poster) { d.style.backgroundImage = `url("${poster}")`; d.style.backgroundSize = 'cover'; d.style.backgroundPosition = 'center'; }
     const v = document.createElement('video');
     Object.assign(v, { src: inst.banner_url, muted: true, loop: true, playsInline: true, preload: mode === 'auto' ? 'auto' : 'metadata', disablePictureInPicture: true });
     v.setAttribute('muted', ''); v.className = 'artVid';
-    if (inst.icon_url) v.poster = inst.icon_url;
-    v.onerror = () => { v.remove(); gen(); };
+    if (/^https?:/.test(inst.banner_url)) v.crossOrigin = 'anonymous'; // ให้จับภาพเฟรมแรกเก็บไว้ได้ (เซิร์ฟส่ง CORS *)
+    v.onerror = () => { v.remove(); if (!poster) gen(); };
+    const show = () => { v.classList.add('ready'); if (!poster) posterSave(pk, v); };
+    v.addEventListener('loadeddata', show, { once: true });
     const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (mode === 'auto' && !reduce) { v.autoplay = true; v.addEventListener('canplay', () => v.play().catch(() => {}), { once: true }); }
     else {
@@ -223,6 +243,12 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('skin
 $('skinRotate').onclick = () => { if (!skinViewer) return; skinViewer.autoRotate = !skinViewer.autoRotate; $('skinRotate').classList.toggle('on', skinViewer.autoRotate); };
 $('skinWalk').onclick = () => { if (!skinViewer) return; skinViewer.animation = skinViewer.animation ? null : Object.assign(new skinview3d.WalkingAnimation(), { speed: 0.55 }); $('skinWalk').classList.toggle('on', !!skinViewer.animation); };
 $('skinChange').onclick = () => nexia.openUrl?.('https://www.minecraft.net/msaprofile/mygames/editskin');
+nexia.onMediaReady?.(async () => {
+  try {
+    const d = await nexia.list(); const by = new Map(d.instances.map((x) => [x.id, x]));
+    for (const i of S.data?.instances || []) { const n = by.get(i.id); if (n) { i.banner_url = n.banner_url; i.banner_src = n.banner_src; } }
+  } catch {}
+});
 nexia.onRefreshKey?.(() => { if (!$('app').classList.contains('hide')) doRefresh(); });
 // เส้นบอกตำแหน่งที่เลื่อนตาม
 function moveRailInk() {
@@ -422,7 +448,7 @@ async function openInstance(id) {
   try { const m = await nexia.manifest(id); if (S.current === id) { S.manifest = m; renderContent(); renderInfo(i); renderFacts(i); loadLocal(id); } } catch (e) { toast(clean(e), true); }
 }
 function renderInstanceHead(i) {
-  const art = $('iArt'); art.innerHTML = ''; art.className = 'bannerArt'; art.append(artEl(i, 'art', 'auto')); art.firstChild.style.cssText = 'position:absolute;inset:0';
+  const art = $('iArt'); art.innerHTML = ''; art.className = 'bannerArt'; art.append(artEl(i, 'art', 'auto')); Object.assign(art.firstChild.style, { position: 'absolute', inset: '0' });
   $('iIcon').replaceWith(Object.assign(iconEl(i, 'instIcon xl'), { id: 'iIcon' }));
   $('iEyebrow').textContent = i.custom ? 'Custom · ของคุณเอง' : `Server · จากแอดมิน · ${i.id}`;
   $('iName').textContent = i.name;

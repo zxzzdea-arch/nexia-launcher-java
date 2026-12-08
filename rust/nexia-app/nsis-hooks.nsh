@@ -1,20 +1,30 @@
 ; ย้ายจาก Nexia Launcher ตัวเก่า (Electron) — ถอนตัวเก่าออกเงียบ ๆ หลังติดตั้งตัวใหม่
 ; ไฟล์ของผู้เล่น (%APPDATA%\.nexia, บัญชี, ตั้งค่า) ไม่ถูกลบ
+; ตัว Electron อาจอยู่ที่ Programs\nexia-launcher หรือ Programs\Nexia Launcher (ตัวใหม่อยู่ที่ $LOCALAPPDATA\Nexia Launcher ไม่ชนกัน)
 !include LogicLib.nsh
 !include FileFunc.nsh
 
-!macro NSIS_HOOK_POSTINSTALL
-  StrCpy $0 "$LOCALAPPDATA\Programs\nexia-launcher\Uninstall Nexia Launcher.exe"
-  IfFileExists $0 0 nexia_no_old
+!macro NEXIA_REMOVE_OLD DIR
+  IfFileExists "${DIR}\Uninstall Nexia Launcher.exe" 0 +4
     ; _?= = รันตัวถอนในที่เดิม (ไม่ก๊อปไป temp) เพื่อให้ ExecWait รอจนเสร็จจริง
-    ExecWait '"$0" /S /KEEP_APP_DATA --updated _?=$LOCALAPPDATA\Programs\nexia-launcher'
-    Sleep 500
-    RMDir /r "$LOCALAPPDATA\Programs\nexia-launcher"
+    ExecWait '"${DIR}\Uninstall Nexia Launcher.exe" /S /KEEP_APP_DATA --updated _?=${DIR}'
+    StrCpy $3 "1"
+    Sleep 300
+  IfFileExists "${DIR}\Nexia Launcher.exe" 0 +3
+    RMDir /r "${DIR}"
+    StrCpy $3 "1"
+!macroend
+
+!macro NSIS_HOOK_POSTINSTALL
+  StrCpy $3 "0"
+  !insertmacro NEXIA_REMOVE_OLD "$LOCALAPPDATA\Programs\nexia-launcher"
+  !insertmacro NEXIA_REMOVE_OLD "$LOCALAPPDATA\Programs\Nexia Launcher"
+  ${If} $3 == "1"
     ; ตัวถอนของเก่าอาจลบทางลัดชื่อเดียวกัน → สร้างใหม่ให้ชี้ตัวใหม่
     SetShellVarContext current
     CreateShortCut "$DESKTOP\Nexia Launcher.lnk" "$INSTDIR\Nexia Launcher.exe"
     CreateShortCut "$SMPROGRAMS\Nexia Launcher.lnk" "$INSTDIR\Nexia Launcher.exe"
-  nexia_no_old:
+  ${EndIf}
   ; อัปเดตจากตัว Electron (electron-updater ส่ง --force-run) / ตัว Rust → เปิดแอปใหม่ให้เอง
   ${GetParameters} $1
   ClearErrors

@@ -74,6 +74,36 @@ jobs:
           Start-Sleep 3
           if (Test-Path $exe) { throw "ถอนการติดตั้งไม่สำเร็จ" } else { Write-Host "✓ ถอนการติดตั้งได้" }
 
+      - name: ย้ายจาก Electron 2.0.1 ตัวจริง (แบบที่ตัวอัปเดตของ Electron ทำ)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Invoke-WebRequest "https://nexiateam.site/dl/Nexia-Launcher-Full-2.0.1.exe" -OutFile "$env:RUNNER_TEMP\old.exe"
+          Start-Process "$env:RUNNER_TEMP\old.exe" -ArgumentList '/S' -Wait
+          Start-Sleep 3
+          Get-Process "Nexia Launcher" -ErrorAction SilentlyContinue | Stop-Process -Force
+          $oldExe = "$env:LOCALAPPDATA\Programs\nexia-launcher\Nexia Launcher.exe"
+          if (-not (Test-Path $oldExe)) { throw "ติดตั้งตัว Electron ไม่สำเร็จ" } else { Write-Host "✓ มีตัว Electron 2.0.1 แล้ว" }
+          New-Item -ItemType Directory -Force "$env:APPDATA\.nexia" | Out-Null
+          Set-Content "$env:APPDATA\.nexia\keep.txt" "ไฟล์ผู้เล่น"
+          $setup = (Get-ChildItem rust/target/release/bundle/nsis/*-setup.exe)[0].FullName
+          $i = Start-Process -FilePath $setup -ArgumentList '/S','--updated','--force-run' -PassThru -Wait
+          Write-Host "installer exit $($i.ExitCode)"
+          Start-Sleep 6
+          $new = "$env:LOCALAPPDATA\Nexia Launcher\Nexia Launcher.exe"
+          if (-not (Test-Path $new)) { throw "ไม่พบตัวใหม่" }
+          if (Test-Path "$env:LOCALAPPDATA\Programs\nexia-launcher") { throw "ตัว Electron เก่ายังอยู่" } else { Write-Host "✓ ตัว Electron ถูกถอนแล้ว" }
+          if (-not (Test-Path "$env:APPDATA\.nexia\keep.txt")) { throw "ไฟล์ผู้เล่นหาย!" } else { Write-Host "✓ ไฟล์ผู้เล่นอยู่ครบ" }
+          $sh = New-Object -ComObject WScript.Shell
+          foreach ($l in @("$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Nexia Launcher.lnk", "$env:USERPROFILE\Desktop\Nexia Launcher.lnk")) {
+            if (-not (Test-Path $l)) { throw "ไม่มีทางลัด $l" }
+            $t = $sh.CreateShortcut($l).TargetPath
+            if ($t -ne $new) { throw "ทางลัด $l ชี้ไปที่ $t" } else { Write-Host "✓ ทางลัดชี้ตัวใหม่: $l" }
+          }
+          $p = Get-Process "Nexia Launcher" -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $new }
+          if (-not $p) { throw "ไม่ได้เปิดแอปใหม่ให้หลังอัปเดต (--force-run)" } else { Write-Host "✓ เปิดตัวใหม่ให้เองหลังอัปเดต" }
+          $p | Stop-Process -Force
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:

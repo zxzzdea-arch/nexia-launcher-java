@@ -1,6 +1,6 @@
 name: Build Nexia Launcher
-# กด Run workflow (หรือ push tag v*) → build ตัวติดตั้ง แล้วอัปขึ้น Cloudflare (R2) ของ Nexia เอง
-# launcher ที่ลงไว้แล้วจะเช็ก /dl/latest.yml แล้วอัปเดตเอง · หน้าเว็บอัปด้วย web.yml
+# กด Run workflow (หรือ push tag v*) → build ตัวติดตั้ง (Rust/Tauri) → ทดสอบตัวเอง → อัปขึ้น Cloudflare (R2) ของ Nexia เอง
+# launcher ที่ลงไว้แล้ว (ทั้งตัว Electron เดิมและตัว Rust) เช็ก /dl/latest.yml แล้วอัปเดตเอง · หน้าเว็บอัปด้วย web.yml
 on:
   workflow_dispatch:
   push:
@@ -17,21 +17,51 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      - run: npm install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+          key: app
 
-      - name: Build (ไม่ publish ขึ้น GitHub)
-        run: npx electron-builder --win --publish never
+      - name: Build ตัวติดตั้ง (Rust + Tauri, NSIS)
+        working-directory: rust/nexia-app
+        run: npx --yes @tauri-apps/cli@2 build
 
-      - name: Build หน้า Setup ใหม่ (Nexia-Launcher-Setup.exe — โหลดตัวเต็มพร้อมบอกจำนวนที่โหลด)
+      - name: ทดสอบตัวเองก่อนปล่อย (ไม่ผ่าน = ไม่อัปโหลด)
+        shell: pwsh
+        run: |
+          $env:APPDATA = "$env:RUNNER_TEMP\st"; New-Item -ItemType Directory -Force $env:APPDATA | Out-Null
+          $env:NEXIA_SELFTEST = "$env:RUNNER_TEMP\selftest.json"
+          $p = Start-Process -FilePath "rust/target/release/Nexia Launcher.exe" -PassThru
+          if (-not $p.WaitForExit(240000)) { $p.Kill(); throw "แอปค้าง" }
+          $r = Get-Content $env:NEXIA_SELFTEST -Raw -Encoding utf8 | ConvertFrom-Json
+          Write-Host "ผ่าน $($r.pass.Count) · ไม่ผ่าน $($r.fail.Count)"
+          if ($r.fail.Count -gt 0) { throw "self-test ไม่ผ่าน: $($r.fail -join ' | ')" }
+
+      - name: เตรียมไฟล์ปล่อย (ชื่อเดิม + latest.yml แบบเดิม → ตัว Electron อัปเดตมาได้)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $v = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          New-Item -ItemType Directory -Force dist | Out-Null
+          $name = "Nexia-Launcher-Full-$v.exe"
+          Copy-Item (Get-ChildItem rust/target/release/bundle/nsis/*-setup.exe)[0].FullName "dist\$name"
+          $f = Get-Item "dist\$name"
+          $sha = [Convert]::ToBase64String([Security.Cryptography.SHA512]::Create().ComputeHash([IO.File]::ReadAllBytes($f.FullName)))
+          $date = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fffZ")
+          $yml = "version: $v`nfiles:`n  - url: $name`n    sha512: $sha`n    size: $($f.Length)`npath: $name`nsha512: $sha`nreleaseDate: '$date'`n"
+          [IO.File]::WriteAllText("$PWD\dist\latest.yml", $yml, (New-Object Text.UTF8Encoding $false))
+          Get-Content dist\latest.yml
+
+      - name: Build หน้า Setup (Nexia-Launcher-Setup.exe — โหลดตัวเต็มพร้อมบอกจำนวนที่โหลด)
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
           & $csc /nologo /target:winexe /optimize+ /codepage:65001 /out:dist\Nexia-Launcher-Setup.exe /win32icon:build\icon.ico /win32manifest:bootstrap\app.manifest "/resource:src\renderer\logo.png,logo.png" /r:System.Windows.Forms.dll /r:System.Drawing.dll bootstrap\Setup.cs
           if ($LASTEXITCODE -ne 0) { throw "compile Setup ไม่ผ่าน" }
-          Get-Item dist\Nexia-Launcher-Setup.exe | Format-List Name,Length
+          Get-ChildItem dist | Format-Table Name,Length
 
-      - name: อัปตัวติดตั้ง ขึ้น Cloudflare
+      - name: อัปขึ้น Cloudflare (latest.yml ทีหลังสุด — ตัวอัปเดตจะไม่เจอไฟล์ที่ยังอัปไม่เสร็จ)
         shell: pwsh
         env:
           API: https://nexia-launcher-api.zxzzdea.workers.dev
@@ -45,9 +75,6 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "อัปโหลดไม่สำเร็จ: $path" }
             Write-Host ""
           }
-          # 1) ไฟล์ติดตั้ง + ไฟล์อัปเดต -> _rel/   (latest.yml, .exe, .7z, .blockmap)
-          Get-ChildItem dist -File | Where-Object { $_.FullName -notmatch 'win-unpacked' } | Where-Object { $_.Name -match '\.(exe|7z|blockmap)$' -or $_.Name -eq 'latest.yml' } | ForEach-Object {
-            $t = if ($_.Name.EndsWith('.yml')) { 'text/yaml' } else { 'application/octet-stream' }
-            Put $_.FullName "_rel/$($_.Name)" $t
-          }
-          Write-Host "เสร็จ — ตัวติดตั้ง: $env:API/dl/  (หน้าเว็บอัปแยกด้วย workflow Deploy Web)"
+          Get-ChildItem dist -File -Filter *.exe | ForEach-Object { Put $_.FullName "_rel/$($_.Name)" 'application/octet-stream' }
+          Put "dist\latest.yml" "_rel/latest.yml" 'text/yaml'
+          Write-Host "เสร็จ — ตัวติดตั้ง: $env:API/dl/"

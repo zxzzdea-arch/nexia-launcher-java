@@ -189,6 +189,7 @@ async function canAccess(env, player, instanceId) {
 const INSTANCE_FIELDS = 'id,name,description,mc_version,loader,loader_version,ram_mb,icon_url,banner_url,version,updated_at';
 const MEDIA_KINDS = ['icon', 'banner'];
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
+const VIDEO_TYPES = ['video/mp4', 'video/webm']; // แบนเนอร์เป็นวิดีโอได้ (ไม่เกิน 40 MB)
 const WEB_PREFIX = '_web/';   // หน้าเว็บ (download page ที่ /, admin ที่ /admin)
 const REL_PREFIX = '_rel/';   // ไฟล์ติดตั้ง + ไฟล์อัปเดต (เสิร์ฟที่ /dl)
 const MIME = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', json: 'application/json; charset=utf-8', woff2: 'font/woff2', woff: 'font/woff', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', svg: 'image/svg+xml', ico: 'image/x-icon', txt: 'text/plain; charset=utf-8', yml: 'text/yaml; charset=utf-8', yaml: 'text/yaml; charset=utf-8' };
@@ -223,6 +224,52 @@ async function modrinthRelay(req, url, parts) {
   out.set('Cache-Control', kind === 'api' ? 'public, max-age=300' : 'public, max-age=86400');
   out.set('Access-Control-Allow-Origin', '*');
   return new Response(r.body, { status: r.status, headers: out });
+}
+
+// ---------- ลายน้ำกันมอดหลุด ----------
+// server เข้ารหัส {ผู้เล่น, instance, เวลา} ด้วย key ลับที่อยู่แค่บนเซิร์ฟเวอร์ → launcher ฝังลงทุก jar
+// ผู้เล่นปลอมของคนอื่นไม่ได้ (ไม่มี key) · แอดมินอัป jar ที่หลุดมาเช็กได้ว่าใครปล่อย
+let wmKeyP = null;
+async function wmKey(env) {
+  if (!wmKeyP) wmKeyP = (async () => {
+    await env.DB.prepare('CREATE TABLE IF NOT EXISTS nx_kv (k TEXT PRIMARY KEY, v TEXT NOT NULL)').run();
+    let v = (await env.DB.prepare("SELECT v FROM nx_kv WHERE k = 'wm_key'").first())?.v;
+    if (!v) {
+      const raw = crypto.getRandomValues(new Uint8Array(32));
+      v = btoa(String.fromCharCode(...raw));
+      await env.DB.prepare("INSERT OR IGNORE INTO nx_kv (k, v) VALUES ('wm_key', ?)").bind(v).run();
+      v = (await env.DB.prepare("SELECT v FROM nx_kv WHERE k = 'wm_key'").first()).v; // กันสร้างซ้อนกันสองที่
+    }
+    return crypto.subtle.importKey('raw', Uint8Array.from(atob(v), (c) => c.charCodeAt(0)), 'AES-GCM', false, ['encrypt', 'decrypt']);
+  })().catch((e) => { wmKeyP = null; throw e; });
+  return wmKeyP;
+}
+const b64u = (u8) => { let s = ''; for (const b of u8) s += String.fromCharCode(b); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+const unb64u = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)), (c) => c.charCodeAt(0));
+async function wmMake(env, player, instId) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const data = new TextEncoder().encode(JSON.stringify({ u: player.uuid || '', n: player.name, p: player.id, i: instId, t: Date.now() }));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await wmKey(env), data));
+  const out = new Uint8Array(12 + ct.length); out.set(iv); out.set(ct, 12);
+  return 'NXWM1.' + b64u(out) + '.';
+}
+async function wmRead(env, bytes) {
+  const found = new Map(), key = await wmKey(env);
+  const mk = [0x4e, 0x58, 0x57, 0x4d, 0x31, 0x2e]; // "NXWM1."
+  const ok = (c) => (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 45 || c === 95;
+  for (let i = 0; i + 6 < bytes.length && found.size < 20; i++) {
+    if (bytes[i] !== 0x4e || bytes[i + 1] !== 0x58 || bytes[i + 2] !== 0x57 || bytes[i + 3] !== 0x4d || bytes[i + 4] !== 0x31 || bytes[i + 5] !== 0x2e) continue;
+    let j = i + 6; while (j < bytes.length && j - i < 600 && ok(bytes[j])) j++;
+    const tok = String.fromCharCode(...bytes.subarray(i + 6, j));
+    if (found.has(tok) || tok.length < 40) continue;
+    try {
+      const raw = unb64u(tok);
+      const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: raw.subarray(0, 12) }, key, raw.subarray(12));
+      found.set(tok, JSON.parse(new TextDecoder().decode(pt)));
+    } catch { found.set(tok, null); }
+    i = j;
+  }
+  return [...found.values()].filter(Boolean);
 }
 
 // ใส่ header ความปลอดภัยให้ทุก response
@@ -260,11 +307,27 @@ async function route(req, env) {
     if (parts[0] === 'media' && req.method === 'GET') {
       const [, id, kind] = parts;
       if (!SLUG.test(id || '') || !MEDIA_KINDS.includes(kind)) return err('not found', 404);
-      const obj = await env.FILES.get(`_media/${id}/${kind}`);
+      const key = `_media/${id}/${kind}`;
+      // วิดีโอต้องรองรับ Range ให้เล่นวน/เลื่อนได้
+      const rm = /^bytes=(\d+)-(\d*)$/.exec(req.headers.get('Range') || '');
+      if (rm) {
+        const head = await env.FILES.head(key);
+        if (!head) return err('not found', 404);
+        const off = Number(rm[1]), end = rm[2] ? Math.min(Number(rm[2]), head.size - 1) : head.size - 1;
+        if (off >= head.size || end < off) return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${head.size}`, ...CORS } });
+        const part = await env.FILES.get(key, { range: { offset: off, length: end - off + 1 } });
+        if (!part) return err('not found', 404);
+        return new Response(part.body, { status: 206, headers: {
+          'Content-Type': head.httpMetadata?.contentType || 'application/octet-stream', 'Content-Length': String(end - off + 1),
+          'Content-Range': `bytes ${off}-${end}/${head.size}`, 'Accept-Ranges': 'bytes', 'Cache-Control': 'public, max-age=86400', ...CORS } });
+      }
+      const obj = await env.FILES.get(key);
       if (!obj) return err('not found', 404);
       return new Response(obj.body, {
         headers: {
           'Content-Type': obj.httpMetadata?.contentType || 'image/png',
+          'Content-Length': String(obj.size),
+          'Accept-Ranges': 'bytes',
           'Cache-Control': 'public, max-age=86400',
           ...CORS,
         },
@@ -330,7 +393,9 @@ async function playerApi(req, env, url, p) {
       const { results } = await env.DB.prepare(
         'SELECT path, sha1, size FROM files WHERE instance_id = ? ORDER BY path'
       ).bind(id).all();
-      return json({ instance: inst, files: results });
+      let wm = null;
+      try { wm = await wmMake(env, player, id); } catch {}
+      return json({ instance: inst, files: results, wm });
     }
 
     // GET /api/instances/:id/file?path=mods/x.jar
@@ -383,6 +448,19 @@ async function admin(req, env, url, p) {
   if (!ok) return err('รหัสแอดมินไม่ถูกต้อง', 401);
   const m = req.method;
   const now = Date.now();
+
+  // POST /api/admin/leak-check  (body = ไฟล์ jar ที่หลุด) → บอกว่าเป็นของผู้เล่นคนไหน
+  if (p[0] === 'leak-check' && m === 'POST') {
+    const len = Number(req.headers.get('Content-Length') || 0);
+    if (len > 95 * 1048576) return err('ไฟล์ใหญ่เกิน 95MB');
+    const buf = new Uint8Array(await req.arrayBuffer());
+    if (!buf.length) return err('ไม่มีไฟล์');
+    const marks = await wmRead(env, buf);
+    const ids = [...new Set(marks.map((x) => x.p).filter(Boolean))];
+    const players = {};
+    for (const pid of ids) { const r = await env.DB.prepare('SELECT id, name, uuid FROM players WHERE id = ?').bind(pid).first(); if (r) players[pid] = r; }
+    return json({ found: marks.map((x) => ({ name: players[x.p]?.name || x.n, nameAtThatTime: x.n, uuid: x.u, playerId: x.p, instance: x.i, time: x.t })) });
+  }
 
   // อัปโหลดไฟล์เว็บ/ไฟล์ติดตั้งไป R2 (ใช้โดย build workflow) — path ต้องขึ้นต้น _web/, _rel/ หรือ _lx/ (เว็บ lucidus)
   if (p[0] === 'put') {
@@ -517,11 +595,19 @@ async function admin(req, env, url, p) {
         return json({ ok: true });
       }
       const type = (req.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase();
-      if (!IMAGE_TYPES.includes(type)) return err('รองรับเฉพาะ PNG, JPG, WEBP, GIF');
+      const isVideo = kind === 'banner' && VIDEO_TYPES.includes(type);
+      if (!IMAGE_TYPES.includes(type) && !isVideo) return err(kind === 'banner' ? 'รองรับเฉพาะ PNG, JPG, WEBP, GIF หรือวิดีโอ MP4, WebM' : 'รองรับเฉพาะ PNG, JPG, WEBP, GIF');
+      const max = isVideo ? 40 * 1048576 : 5 * 1048576;
+      if (Number(req.headers.get('Content-Length') || 0) > max) return err(isVideo ? 'วิดีโอใหญ่เกิน 40MB' : 'รูปใหญ่เกิน 5MB');
       const data = await req.arrayBuffer();
-      if (data.byteLength > 5 * 1048576) return err('รูปใหญ่เกิน 5MB');
+      if (data.byteLength > max) return err(isVideo ? 'วิดีโอใหญ่เกิน 40MB' : 'รูปใหญ่เกิน 5MB');
+      if (isVideo) {
+        const b = new Uint8Array(data.slice(0, 12));
+        const mp4 = String.fromCharCode(...b.slice(4, 8)) === 'ftyp', webm = b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3;
+        if (!(mp4 && type === 'video/mp4') && !(webm && type === 'video/webm')) return err('ไฟล์วิดีโอไม่ถูกต้อง');
+      }
       await env.FILES.put(`_media/${id}/${kind}`, data, { httpMetadata: { contentType: type } });
-      const publicUrl = `${url.origin}/media/${id}/${kind}?v=${now}`;
+      const publicUrl = `${url.origin}/media/${id}/${kind}?v=${now}${isVideo ? '&t=video' : ''}`;
       await env.DB.prepare(`UPDATE instances SET ${col} = ?, updated_at = ? WHERE id = ?`).bind(publicUrl, now, id).run();
       return json({ ok: true, url: publicUrl });
     }

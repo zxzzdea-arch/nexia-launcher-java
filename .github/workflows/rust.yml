@@ -3,7 +3,7 @@ name: Rust Core (Windows)
 on:
   workflow_dispatch:
   push:
-    paths: ['rust/**', '.github/workflows/rust.yml']
+    paths: ['rust/nexia-core/**', 'rust/Cargo.toml', '.github/workflows/rust.yml']
 
 jobs:
   test:

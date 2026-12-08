@@ -1,0 +1,85 @@
+name: Nexia App (Tauri, Windows)
+# build ตัวติดตั้ง .exe ของ launcher ตัว Rust → ติดตั้งจริง → ทดสอบตัวเองในหน้าจอจริง → ถอนการติดตั้ง
+# ยังไม่ปล่อยให้ผู้เล่น: ไฟล์ติดตั้งอยู่ใน Artifacts ของ run นี้ (โหลดไปลองได้)
+on:
+  workflow_dispatch:
+  push:
+    paths: ['rust/**', 'src/renderer/**', 'src/preload.js', 'package.json', '.github/workflows/app.yml']
+
+jobs:
+  app:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+          key: app
+      - name: Build ตัวติดตั้ง (NSIS)
+        working-directory: rust/nexia-app
+        run: npx --yes @tauri-apps/cli@2 build
+      - name: หาไฟล์ที่ได้
+        shell: pwsh
+        run: |
+          Get-ChildItem rust/target/release/bundle/nsis | Format-Table Name,Length
+          Get-Item "rust/target/release/Nexia Launcher.exe" | Format-List Name,Length
+
+      - name: ทดสอบตัวที่ build (ไม่ติดตั้ง) + ถ่ายหน้าจอ
+        shell: pwsh
+        run: |
+          $env:APPDATA = "$env:RUNNER_TEMP\app1"; New-Item -ItemType Directory -Force $env:APPDATA | Out-Null
+          $env:NEXIA_SELFTEST = "$env:RUNNER_TEMP\selftest1.json"
+          $p = Start-Process -FilePath "rust/target/release/Nexia Launcher.exe" -PassThru
+          Start-Sleep 7
+          Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          $bmp.Save("$env:RUNNER_TEMP\screen.png")
+          if (-not $p.WaitForExit(240000)) { $p.Kill(); throw "แอปค้าง (ไม่จบใน 4 นาที)" }
+          Get-Content $env:NEXIA_SELFTEST -Encoding utf8
+          $r = Get-Content $env:NEXIA_SELFTEST -Raw -Encoding utf8 | ConvertFrom-Json
+          Write-Host "ผ่าน $($r.pass.Count) · ไม่ผ่าน $($r.fail.Count)"
+          if ($r.fail.Count -gt 0) { throw "self-test ไม่ผ่าน: $($r.fail -join ' | ')" }
+
+      - name: ติดตั้งจริง (/S) + ย้ายจากตัว Electron + ทดสอบตัวที่ติดตั้ง + ถอนการติดตั้ง
+        shell: pwsh
+        run: |
+          # จำลองตัว Electron เก่าที่ติดตั้งไว้ (ตัวถอนปลอม = whoami.exe จบเองทันที)
+          $old = "$env:LOCALAPPDATA\Programs\nexia-launcher"
+          New-Item -ItemType Directory -Force $old | Out-Null
+          Copy-Item "$env:WINDIR\System32\whoami.exe" "$old\Uninstall Nexia Launcher.exe"
+          $setup = (Get-ChildItem rust/target/release/bundle/nsis/*-setup.exe)[0].FullName
+          $i = Start-Process -FilePath $setup -ArgumentList '/S' -PassThru -Wait
+          Write-Host "installer exit $($i.ExitCode)"
+          $exe = "$env:LOCALAPPDATA\Nexia Launcher\Nexia Launcher.exe"
+          if (-not (Test-Path $exe)) { Get-ChildItem "$env:LOCALAPPDATA" | Format-Table Name; throw "ไม่พบไฟล์ที่ติดตั้ง: $exe" }
+          if (Test-Path $old) { throw "ตัว Electron เก่ายังไม่ถูกถอน" } else { Write-Host "✓ ถอนตัว Electron เก่าแล้ว" }
+          $lnk = @("$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Nexia Launcher.lnk", "$env:USERPROFILE\Desktop\Nexia Launcher.lnk") | Where-Object { Test-Path $_ }
+          Write-Host "shortcut: $lnk"
+          $reg = Get-ItemProperty 'HKCU:\Software\Classes\.nxpack' -ErrorAction SilentlyContinue
+          Write-Host "ไฟล์ .nxpack ผูกกับ: $($reg.'(default)')"
+          $env:APPDATA = "$env:RUNNER_TEMP\app2"; New-Item -ItemType Directory -Force $env:APPDATA | Out-Null
+          $env:NEXIA_SELFTEST = "$env:RUNNER_TEMP\selftest2.json"
+          $p = Start-Process -FilePath $exe -PassThru
+          if (-not $p.WaitForExit(240000)) { $p.Kill(); throw "แอปที่ติดตั้งค้าง" }
+          $r = Get-Content $env:NEXIA_SELFTEST -Raw -Encoding utf8 | ConvertFrom-Json
+          Write-Host "ตัวที่ติดตั้ง: ผ่าน $($r.pass.Count) · ไม่ผ่าน $($r.fail.Count)"
+          if ($r.fail.Count -gt 0) { throw "self-test (ติดตั้งแล้ว) ไม่ผ่าน: $($r.fail -join ' | ')" }
+          $u = "$env:LOCALAPPDATA\Nexia Launcher\uninstall.exe"
+          Start-Process -FilePath $u -ArgumentList '/S' -Wait
+          Start-Sleep 3
+          if (Test-Path $exe) { throw "ถอนการติดตั้งไม่สำเร็จ" } else { Write-Host "✓ ถอนการติดตั้งได้" }
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nexia-launcher-rust-setup
+          path: |
+            rust/target/release/bundle/nsis/*-setup.exe
+            ${{ runner.temp }}/screen.png
+            ${{ runner.temp }}/selftest1.json
+            ${{ runner.temp }}/selftest2.json

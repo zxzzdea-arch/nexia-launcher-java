@@ -58,3 +58,23 @@ jobs:
         run: |
           APPDATA="$RUNNER_TEMP/app" cargo run -p nexia-core --release --example gametest -- ${{ matrix.case }} | tee run2.log
           ! grep -q "กำลังโหลด" run2.log || echo "::warning::second run downloaded files"
+
+  p3:
+    needs: test
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      - name: Login / Discord / Custom / Modrinth / .nxpack
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/p3"
+          for t in auth discord custom; do APPDATA="$RUNNER_TEMP/p3" cargo run -p nexia-core --release --example p3test -- $t; done
+      - name: Modpack (.mrpack) install + launch
+        shell: bash
+        run: APPDATA="$RUNNER_TEMP/p3" cargo run -p nexia-core --release --example p3test -- mrpack

@@ -18,10 +18,43 @@ jobs:
           workspaces: rust
       - name: Build
         run: cargo build -p nexia-core --release
-      - name: Test (DPAPI, vault, keys)
+      - name: Test (DPAPI, vault, keys, game rules)
         run: cargo test -p nexia-core --release
       - name: Download tests
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/dl" "$RUNNER_TEMP/app"
           APPDATA="$RUNNER_TEMP/app" cargo run -p nexia-core --release --example dltest -- "$RUNNER_TEMP/dl"
+      - name: Sync tests (mock server)
+        shell: bash
+        run: |
+          python nexia-core/tests-ci/mock.py 8765 &
+          sleep 2
+          export OLD_FILES="$(python nexia-core/tests-ci/files.py old)" NEW_FILES="$(python nexia-core/tests-ci/files.py new)"
+          APPDATA="$RUNNER_TEMP/sync" NEXIA_API_TEST=http://127.0.0.1:8765 cargo run -p nexia-core --example synctest
+
+  game:
+    needs: test
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [vanilla, fabric, forge, neoforge]
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      - name: Install + launch ${{ matrix.case }}
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/app"
+          APPDATA="$RUNNER_TEMP/app" cargo run -p nexia-core --release --example gametest -- ${{ matrix.case }}
+      - name: Second run uses cache (no re-download)
+        shell: bash
+        run: |
+          APPDATA="$RUNNER_TEMP/app" cargo run -p nexia-core --release --example gametest -- ${{ matrix.case }} | tee run2.log
+          ! grep -q "กำลังโหลด" run2.log || echo "::warning::second run downloaded files"

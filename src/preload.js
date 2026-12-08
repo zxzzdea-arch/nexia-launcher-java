@@ -43,6 +43,7 @@ contextBridge.exposeInMainWorld('nexia', {
   customAddFiles: (id) => ipcRenderer.invoke('custom:addFiles', id),
   customExport: (id, o) => ipcRenderer.invoke('custom:export', id, o),
   customImport: (file) => ipcRenderer.invoke('custom:import', file),
+  customSetVideo: (id, buf, type) => ipcRenderer.invoke('custom:setVideo', id, buf, type),
   packSearch: (o) => ipcRenderer.invoke('pack:search', o),
   packVersions: (id) => ipcRenderer.invoke('pack:versions', id),
   packInstall: (v) => ipcRenderer.invoke('pack:install', v),

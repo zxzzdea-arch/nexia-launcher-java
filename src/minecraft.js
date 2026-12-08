@@ -4,7 +4,7 @@ const fsp = fs.promises;
 const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
-const { Readable } = require('stream');
+const { Readable, Transform } = require('stream');
 const { pipeline } = require('stream/promises');
 const { API_URL, MANAGED_DIRS, PARALLEL_DOWNLOADS } = require('./config');
 const vault = require('./vault');
@@ -105,7 +105,12 @@ async function download(url, dest, headers = {}, opts = {}) {
   if (signal?.aborted) throw cancelled();
   await fsp.mkdir(path.dirname(dest), { recursive: true });
   const part = dest + '.part';
-  let lastErr;
+  // โล่กันแอนตี้ไวรัส: ระหว่างโหลด ไฟล์ .part ถูกเข้ารหัส (ไม่ใช่ jar/dll จริง) → แอนตี้ไวรัสไม่ไปแก้/ลบกลางทาง
+  // ตรวจ SHA1 จากข้อมูลที่ถอดในหน่วยความจำ แล้วค่อยเขียนไฟล์จริงครั้งเดียวตอนท้าย
+  const shield = !opts.cipherAt && !opts.hashFile && !!sha1 && opts.shield !== false;
+  const encAt = opts.cipherAt || (shield ? (off) => vault.ctrAt('\0shield', dest, off) : null);
+  const out = dest + '.nx';
+  let lastErr, badHash = 0;
   for (let attempt = 1; attempt <= retries; attempt++) {
     let start = 0;
     try { start = (await fsp.stat(part)).size; } catch {}
@@ -133,7 +138,7 @@ async function download(url, dest, headers = {}, opts = {}) {
         kick();
         const body = Readable.fromWeb(res.body);
         body.on('data', (c) => { got += c.length; kick(); onBytes?.(got); });
-        const enc = opts.cipherAt ? [opts.cipherAt(start)] : [];   // เข้ารหัสระหว่างโหลด (ไฟล์ jar จริงไม่แตะดิสก์)
+        const enc = encAt ? [encAt(start)] : [];   // เข้ารหัสระหว่างโหลด (ไฟล์ jar จริงไม่แตะดิสก์)
         await pipeline(body, ...enc, fs.createWriteStream(part, { flags: start > 0 ? 'a' : 'w' }));
       }
       clearTimeout(timer);
@@ -145,11 +150,28 @@ async function download(url, dest, headers = {}, opts = {}) {
         throw new Error(`ไฟล์ไม่ครบ (${st.size}/${size} bytes)`);
       }
       if (sha1) {
-        const real = opts.hashFile ? await opts.hashFile(part) : await sha1File(part);
-        if (real !== sha1) { await fsp.rm(part, { force: true }); throw new Error('ไฟล์เสีย (SHA1 ไม่ตรง) โหลดใหม่ทั้งไฟล์'); }
+        let real, head = null;
+        if (shield) ({ real, head } = await unshield(part, out, dest));
+        else real = opts.hashFile ? await opts.hashFile(part) : await sha1File(part);
+        if (real !== sha1) {
+          await fsp.rm(part, { force: true }); await fsp.rm(out, { force: true }).catch(() => {});
+          // ข้อมูลที่ได้ไม่ใช่ไฟล์ zip/jar เลย (เช่นหน้าเว็บ) = มีตัวกลางสลับเนื้อไฟล์ เช่น Web Shield ของแอนตี้ไวรัส
+          if (head && /\.(jar|zip)$/i.test(dest) && !(head[0] === 0x50 && head[1] === 0x4b)) {
+            const html = head[0] === 0x3c || /html|doctype/i.test(head.toString('latin1'));
+            throw new Fatal(`เนื้อไฟล์ถูกเปลี่ยนระหว่างโหลด${html ? ' (ได้หน้าเว็บแทนไฟล์)' : ''} — มักเกิดจากโปรแกรมกันไวรัสแบบสแกนเว็บ (Avast/AVG Web Shield, Kaspersky ฯลฯ) หรือเน็ตที่กรองเว็บ [AV]`);
+          }
+          // ไม่ตรง 2 ครั้งติด = ไฟล์บนเซิร์ฟเวอร์ถูกเปลี่ยนแล้ว (แอดมินอัปทับ) → ให้ไปดึงรายการไฟล์ใหม่แทนการลองซ้ำ
+          if (++badHash >= 2) throw new Fatal('ไฟล์บนเซิร์ฟเวอร์ไม่ตรงกับรายการ (SHA1 ไม่ตรง)');
+          throw new Error('ไฟล์เสีย (SHA1 ไม่ตรง) โหลดใหม่ทั้งไฟล์');
+        }
       }
       signal?.removeEventListener('abort', onAbort);
-      await renameRetry(part, dest);
+      if (shield && sha1) {
+        try { await renameRetry(out, dest); }
+        catch (e) { await fsp.rm(out, { force: true }).catch(() => {}); throw new Fatal(`เขียนไฟล์ไม่ได้ — โปรแกรมกันไวรัสอาจบล็อก ${label} [AV]`); }
+        await fsp.rm(part, { force: true }).catch(() => {});
+        try { await fsp.access(dest); } catch { throw new Fatal(`ไฟล์หายทันทีหลังโหลดเสร็จ — โปรแกรมกันไวรัสลบ ${label} [AV]`); }
+      } else await renameRetry(part, dest);
       return;
     } catch (e) {
       clearTimeout(timer);
@@ -166,6 +188,16 @@ async function download(url, dest, headers = {}, opts = {}) {
     }
   }
   throw new Error(`${label}: โหลดไม่สำเร็จหลังลอง ${retries} ครั้ง (${netReason(lastErr)})`);
+}
+
+// ถอดไฟล์ .part ที่เข้ารหัส → เขียนไฟล์จริง (out) พร้อมคำนวณ SHA1 จากข้อมูลในหน่วยความจำ
+async function unshield(part, out, dest) {
+  const h = crypto.createHash('sha1');
+  let head = null;
+  await pipeline(fs.createReadStream(part), vault.ctrAt('\0shield', dest, 0), new Transform({
+    transform(c, _e, cb) { if (!head) head = Buffer.from(c.subarray(0, 16)); h.update(c); cb(null, c); },
+  }), fs.createWriteStream(out));
+  return { real: h.digest('hex'), head: head || Buffer.alloc(0) };
 }
 
 // Windows บางทีล็อกไฟล์ชั่วคราว (antivirus/เกมเปิดอยู่) → ลอง rename ซ้ำ
@@ -193,9 +225,24 @@ async function walk(dir, base = dir, out = []) {
 }
 
 // ---------------- สถานะเครื่อง ----------------
-async function localState(id) {
-  return readJson(path.join(instanceDir(id), '.nexia-state.json'), { version: 0, files: {} });
+// ไฟล์สถานะ: เข้ารหัสด้วย key ของเครื่อง (เดิมเป็น .nexia-state.json ข้อความธรรมดา → เห็นชื่อมอด + size)
+const STATE = '.nexia-state', OLD_STATE = '.nexia-state.json';
+async function readState(id) {
+  const dir = instanceDir(id);
+  try { return vault.openJson(await fsp.readFile(path.join(dir, STATE))); } catch {}
+  // ย้ายจากไฟล์เก่า (ข้อความธรรมดา) → เข้ารหัส แล้วลบของเก่าทิ้ง
+  const old = await readJson(path.join(dir, OLD_STATE), null);
+  if (old) { await writeState(id, old).catch(() => {}); await fsp.rm(path.join(dir, OLD_STATE), { force: true }).catch(() => {}); return old; }
+  return { version: 0, files: {} };
 }
+async function writeState(id, st) {
+  const f = path.join(instanceDir(id), STATE);
+  await fsp.mkdir(path.dirname(f), { recursive: true });
+  await fsp.writeFile(f + '.tmp', vault.sealJson(st));
+  await renameRetry(f + '.tmp', f);
+  fsp.rm(path.join(instanceDir(id), OLD_STATE), { force: true }).catch(() => {});
+}
+async function localState(id) { return readState(id); }
 
 // ---------------- ซิงก์ไฟล์ ----------------
 // มอด (mods/) เก็บเข้ารหัสใน vault · ไฟล์อื่น (config ฯลฯ) วางตรงใน instance
@@ -206,8 +253,7 @@ async function syncFiles(acc, inst, files, progress, log = () => {}, opt = {}) {
   const dir = instanceDir(inst.id);
   await fsp.mkdir(dir, { recursive: true });
   await vault.ensureSys();
-  const statePath = path.join(dir, '.nexia-state.json');
-  const state = await readJson(statePath, { version: 0, files: {} });
+  const state = await readState(inst.id);
   const cache = state.files || {};
   const wanted = new Set(files.map((f) => f.path));
 
@@ -239,7 +285,8 @@ async function syncFiles(acc, inst, files, progress, log = () => {}, opt = {}) {
             }
           } catch {}
         }
-        await fsp.rm(full, { force: true }).catch(() => {});
+        // ลบเฉพาะไฟล์ชั่วคราวของ launcher — มอดที่ผู้เล่นใส่เองไม่ลบ (ตอนกดเล่นจะเตือนแทน)
+        if (vault.OURS.test(rel)) await fsp.rm(full, { force: true }).catch(() => {});
       }
     }
   }
@@ -275,13 +322,14 @@ async function syncFiles(acc, inst, files, progress, log = () => {}, opt = {}) {
   const total = need.reduce((s2, f) => s2 + f.size, 0);
   const got = new Map();
   let count = 0, lastEmit = 0, saving = Promise.resolve();
-  const failed = [];
+  const failed = [], why = new Map();
+  let pass = 1;
   const emit = (text, force) => {
     const now = Date.now(); if (!force && now - lastEmit < 120) return; lastEmit = now;
     let d = 0; for (const v of got.values()) d += v;
     progress({ stage: 'download', text, percent: total ? Math.min(1, d / total) : 1 });
   };
-  const saveState = () => (saving = saving.then(() => writeJson(statePath, { ...state, files: cache })).catch(() => {}));
+  const saveState = () => (saving = saving.then(() => writeState(inst.id, { ...state, files: cache })).catch(() => {}));
   const queue = [...need];
   const worker = async () => {
     while (queue.length) {
@@ -301,11 +349,13 @@ async function syncFiles(acc, inst, files, progress, log = () => {}, opt = {}) {
           onRetry: (n, why) => { got.set(f.path, 0); emit(`${why} — ลองใหม่ (${n + 1}/${RETRIES}): ${nice}`, true); },
         });
         const b0 = await apiBase();
-        try { await dl(b0); }
+        try { await dl(b0, pass > 1 ? 4 : undefined); }
         catch (e) {
-          if (e.cancelled || signal?.aborted || otherBase(b0) === b0 || /\((401|403|404)\)/.test(e.message)) throw e;
-          log(`⚠ ${nice}: ลองโหลดผ่านเซิร์ฟเวอร์สำรอง (${otherBase(b0).replace(/^https:\/\//, '')})`, 'warn');
-          await dl(otherBase(b0), 3);
+          if (e.cancelled || signal?.aborted || /\((403|404)\)|SHA1 ไม่ตรง/.test(e.message)) throw e;
+          // 401 = token หมดอายุระหว่างโหลด → ขอ token ใหม่แล้วลองอีกครั้ง
+          const b1 = /\(401\)/.test(e.message) || otherBase(b0) === b0 ? b0 : otherBase(b0);
+          log(`⚠ ${nice}: ${b1 === b0 ? 'ลองใหม่อีกครั้ง' : 'ลองโหลดผ่านเซิร์ฟเวอร์สำรอง (' + b1.replace(/^https:\/\//, '') + ')'}`, 'warn');
+          await dl(b1, 3);
         }
         if (vaulted) {
           const info = await vault.sealCtr(inst.id, f.path, full);
@@ -321,19 +371,43 @@ async function syncFiles(acc, inst, files, progress, log = () => {}, opt = {}) {
       } catch (e) {
         if (e.cancelled || signal?.aborted) return;
         got.set(f.path, 0);
-        failed.push(f.path);
-        log('✗ ' + e.message, 'error');
+        failed.push(f.path); why.set(f.path, String(e.message || e).replace(/^[^:]*:\s*/, ''));
+        log((pass > 1 ? '✗ ' : '⚠ ') + e.message, pass > 1 ? 'error' : 'warn');
       }
     }
   };
   await Promise.all(Array.from({ length: Math.min(PARALLEL_DOWNLOADS, need.length) }, worker));
-  await saving;
-  if (signal?.aborted) { await writeJson(statePath, { ...state, files: cache }); throw cancelled(); }
-  if (failed.length) {
-    await writeJson(statePath, { ...state, files: cache });
-    throw new Error(`โหลดไม่สำเร็จ ${failed.length} ไฟล์ (สำเร็จ ${count}/${need.length}) — กดเล่นอีกครั้งเพื่อโหลดต่อจากที่ค้าง`);
+  // รอบ 2: ไฟล์ที่ยังไม่ได้ → ดึงรายการไฟล์ล่าสุดจากเซิร์ฟเวอร์ใหม่ (แอดมินอาจเพิ่ง/กำลังอัปโหลดทับ ทำให้ sha1 เปลี่ยน)
+  // แล้วโหลดทีละ 2 ไฟล์ ช้าลงแต่ทนเน็ตแย่กว่า
+  if (failed.length && !signal?.aborted) {
+    await sleep(2500);
+    pass = 2;
+    const retry = failed.splice(0);
+    log(`ลองโหลด ${retry.length} ไฟล์ที่ไม่สำเร็จอีกรอบ...`, 'warn');
+    emit(`ลองโหลดไฟล์ที่ไม่สำเร็จอีกรอบ (${retry.length} ไฟล์)...`, true);
+    let fresh = null;
+    try { await apiBase(true); fresh = (await api(acc, `/instances/${encodeURIComponent(inst.id)}/manifest`)).files || null; } catch (e) { log('⚠ ดึงรายการไฟล์ใหม่ไม่ได้: ' + e.message, 'warn'); }
+    for (const p of retry) {
+      const nf = (fresh || files).find((x) => x.path === p);
+      if (!nf) { log(`ข้าม ${p.split('/').pop()} — แอดมินเอาออกจาก instance แล้ว`); count++; continue; }
+      const old = need.find((x) => x.path === p);
+      if (old && (old.sha1 !== nf.sha1 || old.size !== nf.size)) log(`${p.split('/').pop()}: แอดมินเปลี่ยนไฟล์ระหว่างโหลด — ใช้ไฟล์ล่าสุด`, 'warn');
+      try { await fsp.rm((isVaulted(p) ? vault.ctrTmp(inst.id, p) : insideDir(dir, p)) + '.part', { force: true }); } catch {}
+      queue.push(nf);
+    }
+    await Promise.all(Array.from({ length: Math.min(2, queue.length) }, worker));
   }
-  await writeJson(statePath, { ...state, version: inst.version, files: cache });
+  await saving;
+  if (signal?.aborted) { await writeState(inst.id, { ...state, files: cache }); throw cancelled(); }
+  if (failed.length) {
+    await writeState(inst.id, { ...state, files: cache });
+    const reasons = failed.slice(0, 3).map((p) => `${p.split('/').pop()}: ${why.get(p) || '?'}`).join(' · ');
+    const missing = failed.some((p) => /\(404\)/.test(why.get(p) || ''));
+    const av = failed.some((p) => /EPERM|EACCES|EBUSY|ถูกล็อก|virus|\[AV\]|กันไวรัส/i.test(why.get(p) || ''));
+    throw new Error(`โหลดไม่สำเร็จ ${failed.length} ไฟล์ (สำเร็จ ${count}/${need.length}) — ${reasons}${failed.length > 3 ? ' …' : ''}`
+      + (missing ? ' — ไฟล์นี้ไม่มีบนเซิร์ฟเวอร์ แจ้งแอดมินให้อัปโหลดใหม่' : ' — กดเล่นอีกครั้งเพื่อโหลดต่อจากที่ค้าง') + (av ? ' [AV]' : ''));
+  }
+  await writeState(inst.id, { ...state, version: inst.version, files: cache });
   return need.length;
 }
 
@@ -350,10 +424,9 @@ async function modPlan(inst, files, disabled = new Set()) {
 
 async function removeLocal(id, rel) {
   await vault.remove(id, rel);
-  const statePath = path.join(instanceDir(id), '.nexia-state.json');
-  const st = await readJson(statePath, { version: 0, files: {} });
+  const st = await readState(id);
   if (st.files) delete st.files[rel];
-  await writeJson(statePath, st);
+  await writeState(id, st);
 }
 
-module.exports = { renameRetry, apiBase, isCustom, setTokenProvider, download, syncFiles, modPlan, removeLocal, isVaulted, api, localState, instanceDir, NEXIA_DIR, cancelled };
+module.exports = { readState, writeState, renameRetry, apiBase, isCustom, setTokenProvider, download, syncFiles, modPlan, removeLocal, isVaulted, api, localState, instanceDir, NEXIA_DIR, cancelled };

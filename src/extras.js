@@ -196,12 +196,13 @@ async function materialize(gameDir, log = () => {}) {
   const list = (await readList(gameDir)).filter((x) => x.kind === 'mod' && x.enabled);
   const dir = path.join(gameDir, 'mods');
   await fsp.mkdir(dir, { recursive: true });
-  let n = 0;
+  const names = [];
   for (const x of list) {
-    try { await fsp.copyFile(fileOf(gameDir, x), path.join(dir, 'zz-extra-' + crypto.randomBytes(4).toString('hex') + '.jar')); n++; }
+    const name = 'zz-extra-' + crypto.randomBytes(8).toString('hex') + '.jar';
+    try { await fsp.copyFile(fileOf(gameDir, x), path.join(dir, name)); names.push(name); }
     catch { log(`⚠ ไม่พบไฟล์มอดเสริม ${x.title} — ลองลงใหม่ในคลังเสริม`, 'warn'); }
   }
-  return n;
+  return names;
 }
 
 // โหลดไฟล์จาก cdn.modrinth.com — ไม่ได้ก็ลองผ่านเซิร์ฟเวอร์ Nexia (ไฟล์ตรวจ hash เหมือนเดิม)

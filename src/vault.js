@@ -45,6 +45,71 @@ function key() {
   fs.writeFileSync(kf + '.tmp', data); fs.renameSync(kf + '.tmp', kf);
   return KEY;
 }
+// ไฟล์สถานะเข้ารหัส (AES-256-GCM ด้วย key ของเครื่อง) — เปิดอ่านด้วย Notepad ไม่ได้, ก๊อปไปเครื่องอื่นก็ถอดไม่ได้
+const JMAGIC = Buffer.from('NXS1');
+function sealJson(obj) {
+  const iv = crypto.randomBytes(12), c = crypto.createCipheriv('aes-256-gcm', key(), iv);
+  const body = Buffer.concat([c.update(JSON.stringify(obj), 'utf8'), c.final()]);
+  return Buffer.concat([JMAGIC, iv, body, c.getAuthTag()]);
+}
+function openJson(buf) {
+  if (!buf || buf.length < 32 || !buf.subarray(0, 4).equals(JMAGIC)) throw new Error('bad state');
+  const d = crypto.createDecipheriv('aes-256-gcm', key(), buf.subarray(4, 16));
+  d.setAuthTag(buf.subarray(buf.length - 16));
+  return JSON.parse(Buffer.concat([d.update(buf.subarray(16, buf.length - 16)), d.final()]).toString('utf8'));
+}
+// สุ่มขนาด jar ทุกครั้งที่ถอด: ใส่ "zip comment" ความยาวสุ่มท้ายไฟล์ (มาตรฐาน zip — Java/Forge/Fabric อ่านได้ปกติ)
+// → เทียบ size กับอะไรก็จับคู่ไม่ได้ เพราะ size เปลี่ยนทุกรอบ
+const SAFE = Buffer.from('abcdefghijklmnoqrstuvwxyzABCDEFGHIJKLMNOQRSTUVWXYZ0123456789'); // ไม่มีตัว P → ไม่เกิดลายเซ็น "PK" ปลอม
+// CRC32 (zip ต้องใช้) — เขียนเองกัน Node/Electron บางรุ่นไม่มี zlib.crc32
+const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+const crc32 = (b) => { let c = 0xffffffff; for (let i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+const safeBytes = (n) => { const r = crypto.randomBytes(n); for (let i = 0; i < n; i++) r[i] = SAFE[r[i] % SAFE.length]; return r; };
+// สุ่มขนาด + ฝังลายน้ำผู้เล่น (wm = token ที่ server เซ็นมา) ลง jar ที่เพิ่งถอด:
+//  1) เพิ่มไฟล์ซ่อนใน META-INF/ (ชื่อสุ่ม) ที่มีลายน้ำอยู่ตรงตำแหน่งสุ่ม  2) zip comment ความยาวสุ่ม + ลายน้ำอีกชุด
+// แก้แค่ส่วนท้ายไฟล์ (central directory) ไม่แตะข้อมูลมอด → เร็ว ไม่กระทบเกม
+async function padZip(file, wm) {
+  const fd = await fsp.open(file, 'r+');
+  try {
+    const { size } = await fd.stat();
+    if (size < 22) return;
+    const n = Math.min(size, 22 + 65535);
+    const buf = Buffer.alloc(n);
+    await fd.read(buf, 0, n, size - n);
+    let at = -1;
+    for (let i = n - 22; i >= 0; i--) if (buf.readUInt32LE(i) === 0x06054b50 && i + 22 + buf.readUInt16LE(i + 20) === n) { at = i; break; }
+    if (at < 0 || buf.readUInt16LE(at + 20) !== 0) return; // ไม่ใช่ zip ปกติ หรือมี comment อยู่แล้ว → ไม่แตะ
+    const eocdPos = size - n + at;
+    const mark = wm && /^NXWM1\.[A-Za-z0-9_-]{40,600}\.$/.test(wm) ? Buffer.from(wm) : null;
+    // comment: ความยาวสุ่ม + ลายน้ำแทรกตำแหน่งสุ่ม
+    const clen = 2048 + crypto.randomInt(56000);
+    const comment = safeBytes(clen);
+    if (mark) mark.copy(comment, crypto.randomInt(clen - mark.length));
+    const total = buf.readUInt16LE(at + 10), cdSize = buf.readUInt32LE(at + 12), cdOff = buf.readUInt32LE(at + 16);
+    const plainZip = total !== 0xffff && cdOff !== 0xffffffff && cdOff + cdSize === eocdPos;
+    if (!mark || !plainZip) { // zip64 / แปลก → ใส่แค่ comment
+      const l = Buffer.alloc(2); l.writeUInt16LE(clen);
+      await fd.write(l, 0, 2, eocdPos + 20); await fd.write(comment, 0, clen, size);
+      return;
+    }
+    const cd = Buffer.alloc(cdSize); await fd.read(cd, 0, cdSize, cdOff);
+    const tm = cdSize >= 16 && cd.readUInt32LE(0) === 0x02014b50 ? cd.readUInt32LE(12) : 0x5a210000; // เวลาเดียวกับไฟล์อื่นในมอด (กลมกลืน)
+    const name = Buffer.from('META-INF/' + crypto.randomBytes(5).toString('hex') + '.dat');
+    const dlen = 512 + crypto.randomInt(3500);
+    const data = crypto.randomBytes(dlen); mark.copy(data, crypto.randomInt(dlen - mark.length));
+    const crc = crc32(data);
+    const lh = Buffer.alloc(30); lh.writeUInt32LE(0x04034b50, 0); lh.writeUInt16LE(10, 4); lh.writeUInt32LE(tm, 10);
+    lh.writeUInt32LE(crc, 14); lh.writeUInt32LE(dlen, 18); lh.writeUInt32LE(dlen, 22); lh.writeUInt16LE(name.length, 26);
+    const ce = Buffer.alloc(46); ce.writeUInt32LE(0x02014b50, 0); ce.writeUInt16LE(20, 4); ce.writeUInt16LE(10, 6); ce.writeUInt32LE(tm, 12);
+    ce.writeUInt32LE(crc, 16); ce.writeUInt32LE(dlen, 20); ce.writeUInt32LE(dlen, 24); ce.writeUInt16LE(name.length, 28); ce.writeUInt32LE(cdOff, 42);
+    const newCdOff = cdOff + 30 + name.length + dlen, newCdSize = cdSize + 46 + name.length;
+    const eo = Buffer.from(buf.subarray(at, at + 22));
+    eo.writeUInt16LE(buf.readUInt16LE(at + 8) + 1, 8); eo.writeUInt16LE(total + 1, 10); eo.writeUInt32LE(newCdSize, 12); eo.writeUInt32LE(newCdOff, 16); eo.writeUInt16LE(clen, 20);
+    const tail = Buffer.concat([lh, name, data, cd, ce, name, eo, comment]);
+    await fd.write(tail, 0, tail.length, cdOff);
+    await fd.truncate(cdOff + tail.length);
+  } finally { await fd.close(); }
+}
 const mac = (s, n = 40) => crypto.createHmac('sha256', key()).update(s).digest('hex').slice(0, n);
 
 function hide(p) {
@@ -148,6 +213,26 @@ async function remove(id, rel) { await fsp.rm(vaultFile(id, rel), { force: true 
 async function removeAll(id) { await fsp.rm(instDir(id), { recursive: true, force: true }); }
 
 // ลบไฟล์มอดที่ถอดรหัสไว้ (เฉพาะไฟล์ชั้นบนของ mods/ — เก็บโฟลเดอร์ cache ของมอดอื่นไว้ เช่น .connector)
+const OURS = /^([0-9a-f]{28}|zz-extra-[0-9a-f]{8,16})\.jar$/; // ชื่อไฟล์ที่ materialize / extras สร้าง
+// ซ่อนไฟล์มอดที่ถอดไว้ (Hidden + System) หลังเกมโหลดมอดเสร็จแล้ว — เกมยังเปิดไฟล์ตามชื่อได้ปกติ
+// แค่ไม่โผล่ใน File Explorer · ซ่อนเฉพาะไฟล์ของ launcher เอง · ถ้าทำไม่ได้ก็ข้าม ไม่กระทบอะไร
+async function hideLoaded(gameDir) {
+  if (process.platform !== 'win32') return 0;
+  try { await fsp.access(path.join(gameDir, 'nexia-custom.json')); return 0; } catch {}
+  const dir = path.join(gameDir, 'mods');
+  let names = [];
+  try { names = (await fsp.readdir(dir)).filter((n) => OURS.test(n)); } catch { return 0; }
+  let n = 0;
+  for (const name of names) {
+    await new Promise((res) => {
+      try {
+        const c = spawn('attrib', ['+h', '+s', path.join(dir, name)], { windowsHide: true, stdio: 'ignore' });
+        c.on('error', () => res()); c.on('close', (code) => { if (code === 0) n++; res(); });
+      } catch { res(); }
+    });
+  }
+  return n;
+}
 async function wipe(gameDir) {
   // instance Custom: มอดเป็นไฟล์ของผู้เล่นเอง ห้ามลบเด็ดขาด
   try { await fsp.access(path.join(gameDir, 'nexia-custom.json')); return 0; } catch {}
@@ -156,7 +241,8 @@ async function wipe(gameDir) {
   try { ents = await fsp.readdir(dir, { withFileTypes: true }); } catch { return 0; }
   let n = 0;
   for (const e of ents) {
-    if (!e.isFile()) continue;
+    // ลบเฉพาะไฟล์ที่ launcher ถอดเอง (ชื่อสุ่ม) — ไฟล์อื่นของผู้เล่นไม่แตะเด็ดขาด
+    if (!e.isFile() || !OURS.test(e.name)) continue;
     try { await fsp.rm(path.join(dir, e.name), { force: true }); n++; } catch {}
   }
   return n;
@@ -170,7 +256,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ถอดรหัสมอดที่เปิดใช้งานลง mods/ ด้วยชื่อสุ่ม
 // คืน array ไฟล์เสีย + .blocked = ไฟล์ที่โปรแกรมกันไวรัสบล็อก/ลบทิ้ง (ของในห้องนิรภัยยังอยู่)
-async function materialize(id, gameDir, rels, progress) {
+async function materialize(id, gameDir, rels, progress, wm) {
   const dir = path.join(gameDir, 'mods');
   await fsp.mkdir(dir, { recursive: true });
   await wipe(gameDir);
@@ -182,7 +268,7 @@ async function materialize(id, gameDir, rels, progress) {
     let done = false;
     if (!(await fsp.stat(vaultFile(id, rel)).catch(() => null))) { bad.push(rel); progress?.(++i, rels.length); continue; }
     for (let t = 0; t < 3 && !done; t++) {
-      try { await open(id, rel, out); done = true; }
+      try { await open(id, rel, out); await padZip(out, wm).catch(() => {}); done = true; }
       catch (e) {
         await fsp.rm(out, { force: true }).catch(() => {});
         if (isCorrupt(e) || !isAvErr(e)) { bad.push(rel); await remove(id, rel).catch(() => {}); break; }
@@ -198,6 +284,7 @@ async function materialize(id, gameDir, rels, progress) {
     for (const [rel, out] of outs) { try { await fsp.access(out); } catch { blocked.push(rel); } }
   }
   bad.blocked = blocked;
+  bad.wrote = outs.map(([, out]) => path.basename(out)); // ชื่อสุ่มของมอดที่เราถอดลง mods/ รอบนี้ (ใช้เป็น allowlist กันมอดเถื่อน)
   return bad;
 }
 
@@ -225,4 +312,4 @@ function modInfo(file) {
   return out;
 }
 
-module.exports = { ctrTmp, ctrAt, ctrSha1, sealCtr, seal, open, has, sha1Of, removeAll, remove, wipe, materialize, modInfo, tmpFile, vaultFile, encSize, ensureSys };
+module.exports = { hideLoaded, OURS, sealJson, openJson, padZip, hide, ctrTmp, ctrAt, ctrSha1, sealCtr, seal, open, has, sha1Of, removeAll, remove, wipe, materialize, modInfo, tmpFile, vaultFile, encSize, ensureSys };

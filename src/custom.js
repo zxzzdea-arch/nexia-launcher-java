@@ -32,13 +32,20 @@ function validate(o) {
 
 // รูปแบนเนอร์ / ไอคอนของ instance (เก็บเป็นไฟล์ในโฟลเดอร์ instance)
 const IMG = { banner: 'nexia-banner.webp', icon: 'nexia-icon.webp' };
+const VID = ['nexia-banner.mp4', 'nexia-banner.webm'];
+const VID_MAX = 30 * 1048576;
 async function imgUrl(id, kind) {
+  if (kind === 'banner') for (const v of VID) {
+    const f = path.join(mc.instanceDir(id), v);
+    try { const st = await fsp.stat(f); return require('url').pathToFileURL(f).href + '?t=video&v=' + Math.round(st.mtimeMs); } catch {}
+  }
   try { const b = await fsp.readFile(path.join(mc.instanceDir(id), IMG[kind])); return 'data:image/webp;base64,' + b.toString('base64'); } catch { return ''; }
 }
 async function setImage(id, kind, dataUrl) {
   await get(id);
   if (!IMG[kind]) throw new Error('ประเภทรูปไม่ถูกต้อง');
   const f = path.join(mc.instanceDir(id), IMG[kind]);
+  if (kind === 'banner') for (const v of VID) await fsp.rm(path.join(mc.instanceDir(id), v), { force: true }).catch(() => {});
   if (!dataUrl) { await fsp.rm(f, { force: true }); return ''; }
   const m = String(dataUrl).match(/^data:image\/webp;base64,([A-Za-z0-9+/=]+)$/);
   if (!m) throw new Error('ไฟล์รูปไม่ถูกต้อง');
@@ -47,6 +54,21 @@ async function setImage(id, kind, dataUrl) {
   if (buf.subarray(0, 4).toString('latin1') !== 'RIFF' || buf.subarray(8, 12).toString('latin1') !== 'WEBP') throw new Error('ไฟล์รูปไม่ถูกต้อง');
   await fsp.writeFile(f + '.tmp', buf); await fsp.rename(f + '.tmp', f);
   return dataUrl;
+}
+
+// แบนเนอร์วิดีโอ (MP4 / WebM ไม่เกิน 30 MB) — ตรวจหัวไฟล์ว่าเป็นวิดีโอจริง
+async function setVideo(id, buf, type) {
+  await get(id);
+  const b = Buffer.from(buf instanceof ArrayBuffer ? new Uint8Array(buf) : buf || []);
+  if (!b.length) throw new Error('ไฟล์วิดีโอว่าง');
+  if (b.length > VID_MAX) throw new Error('วิดีโอใหญ่เกิน 30 MB');
+  const mp4 = b.subarray(4, 8).toString('latin1') === 'ftyp', webm = b.readUInt32BE(0) === 0x1a45dfa3;
+  if (!(mp4 && /mp4/.test(type)) && !(webm && /webm/.test(type))) throw new Error('ไฟล์วิดีโอไม่ถูกต้อง (รองรับ MP4 / WebM)');
+  const dir = mc.instanceDir(id), name = mp4 ? VID[0] : VID[1];
+  for (const v of VID) await fsp.rm(path.join(dir, v), { force: true }).catch(() => {});
+  await fsp.rm(path.join(dir, IMG.banner), { force: true }).catch(() => {});
+  await fsp.writeFile(path.join(dir, name + '.tmp'), b); await fsp.rename(path.join(dir, name + '.tmp'), path.join(dir, name));
+  return imgUrl(id, 'banner');
 }
 
 async function list() {
@@ -239,7 +261,7 @@ async function exportPack(id, dest, opt = {}) {
   for (const d of ['mods', 'config', 'resourcepacks', 'shaderpacks', 'kubejs', 'defaultconfigs']) addDir(d);
   if (opt.options && fs.existsSync(path.join(dir, 'options.txt'))) z.addLocalFile(path.join(dir, 'options.txt'), 'overrides');
   if (opt.saves) addDir('saves');
-  for (const f of Object.values(IMG)) if (fs.existsSync(path.join(dir, f))) z.addLocalFile(path.join(dir, f), 'overrides');
+  for (const f of [...Object.values(IMG), ...VID]) if (fs.existsSync(path.join(dir, f))) z.addLocalFile(path.join(dir, f), 'overrides');
   const manifest = { format: 1, generator: 'Nexia Launcher', name: m.name, description: m.description || '', mc_version: m.mc_version, loader: m.loader, loader_version: m.loader_version, ram_mb: m.ram_mb, modrinth, exported: Date.now() };
   z.addFile('nxpack.json', Buffer.from(JSON.stringify(manifest, null, 2)));
   await new Promise((res, rej) => z.writeZip(dest, (e) => (e ? rej(e) : res())));
@@ -263,7 +285,7 @@ async function importPack(file, inst, log = () => {}, progress = () => {}) {
     for (const e of ents) {
       const rel = e.entryName.slice('overrides/'.length);
       if (!rel || /(^|\/)\.\.(\/|$)|^\/|\\|:/.test(rel)) continue;
-      if (!/^(mods|config|resourcepacks|shaderpacks|kubejs|defaultconfigs|saves)\/|^options\.txt$|^nexia-(banner|icon)\.webp$/.test(rel)) continue;
+      if (!/^(mods|config|resourcepacks|shaderpacks|kubejs|defaultconfigs|saves)\/|^options\.txt$|^nexia-(banner|icon)\.webp$|^nexia-banner\.(mp4|webm)$/.test(rel)) continue;
       if (/\.(exe|bat|cmd|ps1|vbs|msi|dll|scr|lnk)$/i.test(rel)) continue;
       total += e.header.size; if (total > 4 * MAX_PACK) throw new Error('ไฟล์ข้างในใหญ่ผิดปกติ');
       const out = path.resolve(dir, rel);
@@ -353,4 +375,4 @@ async function importMrpack(file, meta = {}, log = () => {}, progress = () => {}
   return { m, failed };
 }
 
-module.exports = { importMrpack, setImage,  list, get, create, update, touch, remove, files, toggle, del, addFiles, syncExtras, mcVersions, loaderVersions, exportPack, importPack };
+module.exports = { importMrpack, setVideo, setImage,  list, get, create, update, touch, remove, files, toggle, del, addFiles, syncExtras, mcVersions, loaderVersions, exportPack, importPack };

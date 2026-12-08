@@ -28,11 +28,13 @@ const DEFAULTS = { defaultRam: 0, ramOverrides: {}, javaPath: '', minimizeOnPlay
 const getSettings = () => ({ ...DEFAULTS, ...readSettings() });
 
 // ---------- log ----------
+// ส่งข้อความไปหน้าจอแบบปลอดภัย (หน้าต่างถูกปิด/กำลังโหลดใหม่ → ข้ามไป ไม่ error)
+function send(ch, ...a) { try { if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send(ch, ...a); } catch {} }
 function log(line, level = 'info', id = null) {
   const e = { t: Date.now(), level, id, line: String(line) };
   launcherLog.push(e);
   if (launcherLog.length > 3000) launcherLog.splice(0, launcherLog.length - 3000);
-  win?.webContents.send('log', e);
+  send('log', e);
 }
 
 // ---------- Discord status ----------
@@ -90,7 +92,7 @@ async function watchGame() {
     if (found !== cur) {
       P.playing = found ? { id: found, since: Date.now() } : null;
       if (found) log(`เกมเปิดแล้ว: ${P.insts.get(found)?.name}`, 'ok', found); else if (cur) log('เกมปิดแล้ว', 'info', cur);
-      win?.webContents.send('game:running', found);
+      send('game:running', found);
       updatePresence();
     }
   } finally { watching = false; }
@@ -101,29 +103,46 @@ function createWindow() {
     width: 1240, height: 760, minWidth: 980, minHeight: 620,
     frame: false, backgroundColor: '#09090a', show: false,
     icon: path.join(__dirname, 'renderer', 'icon.png'),
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, devTools: !app.isPackaged, spellcheck: false },
   });
+  // หน้าจอแอปแครช/ค้าง → โหลดใหม่เอง (เกมที่เปิดอยู่ไม่โดนปิด)
+  let reloads = 0;
+  win.webContents.on('render-process-gone', (_e, d) => {
+    log(`หน้าจอแอปหยุดทำงาน (${d.reason}) — กำลังเปิดใหม่`, 'warn');
+    if (reloads++ < 3 && win && !win.isDestroyed()) setTimeout(() => win.reload(), 800);
+  });
+  win.webContents.on('did-fail-load', (_e, code, desc, _u, isMain) => {
+    if (isMain && code !== -3 && reloads++ < 3) { log(`โหลดหน้าจอแอปไม่สำเร็จ (${desc}) — ลองใหม่`, 'warn'); setTimeout(() => win?.reload(), 1000); }
+  });
+  win.on('unresponsive', () => log('หน้าจอแอปไม่ตอบสนองชั่วคราว', 'warn'));
+  // ห้ามเปิดลิงก์/หน้าต่างใหม่ในแอป — ลิงก์ภายนอกเปิดในเบราว์เซอร์
+  win.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//.test(url)) shell.openExternal(url); return { action: 'deny' }; });
+  win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('file:')) { e.preventDefault(); if (/^https:\/\//.test(url)) shell.openExternal(url); } });
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   // F5 / Ctrl+R = รีเฟรชรายการ (ไม่ให้รีโหลดทั้งหน้า)
   win.webContents.on('before-input-event', (e, i) => {
     if (i.type !== 'keyDown') return;
     const k = String(i.key).toLowerCase();
-    if (k === 'f5' || ((i.control || i.meta) && k === 'r')) { e.preventDefault(); win.webContents.send('refresh-key'); }
+    if (k === 'f5' || ((i.control || i.meta) && k === 'r')) { e.preventDefault(); send('refresh-key'); }
   });
   // คลิกขวา: คัดลอก / วาง / เลือกทั้งหมด
   win.webContents.on('context-menu', (_e, p) => {
     const { Menu } = require('electron');
     const items = [];
-    if (p.isEditable) items.push({ role: 'cut', label: 'ตัด' }, { role: 'copy', label: 'คัดลอก' }, { role: 'paste', label: 'วาง' }, { type: 'separator' }, { role: 'selectAll', label: 'เลือกทั้งหมด' });
-    else if (p.selectionText) items.push({ role: 'copy', label: 'คัดลอก' }, { role: 'selectAll', label: 'เลือกทั้งหมด' });
-    else items.push({ role: 'selectAll', label: 'เลือกทั้งหมด' });
+    if (!p.isEditable) return; // นอกช่องพิมพ์ไม่มีเมนูคัดลอก
+    items.push({ role: 'cut', label: 'ตัด' }, { role: 'copy', label: 'คัดลอก' }, { role: 'paste', label: 'วาง' }, { type: 'separator' }, { role: 'selectAll', label: 'เลือกทั้งหมด' });
     Menu.buildFromTemplate(items).popup({ window: win });
   });
   win.once('ready-to-show', () => win.show());
-  win.webContents.on('did-finish-load', () => { if (upd.state !== 'idle') setTimeout(() => win?.webContents.send('updater', upd), 1200); });
-  win.on('maximize', () => win.webContents.send('maximized', true));
-  win.on('unmaximize', () => win.webContents.send('maximized', false));
+  win.webContents.on('did-finish-load', () => { if (upd.state !== 'idle') setTimeout(() => send('updater', upd), 1200); });
+  win.on('maximize', () => send('maximized', true));
+  win.on('unmaximize', () => send('maximized', false));
 }
+
+// กันแอปเด้งทั้งตัวจาก error ที่ไม่ได้ดัก — บันทึกลง Log แทน
+process.on('uncaughtException', (e) => { try { log('⚠ ข้อผิดพลาดภายใน: ' + (e?.stack || e).toString().split('\n').slice(0, 3).join(' | '), 'error'); } catch {} });
+process.on('unhandledRejection', (e) => { try { log('⚠ ข้อผิดพลาดภายใน: ' + String(e?.message || e).slice(0, 300), 'warn'); } catch {} });
+app.on('child-process-gone', (_e, d) => { if (d.type !== 'Utility' || d.reason !== 'clean-exit') try { log(`โปรเซส ${d.type} หยุด (${d.reason})`, 'warn'); } catch {} });
 
 if (!app.requestSingleInstanceLock()) app.quit();
 app.on('second-instance', (_e, argv) => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } offerPacks(argv); });
@@ -145,7 +164,7 @@ app.whenReady().then(() => {
 
 // ---------- อัปเดตลอนเชอร์: เช็กทันทีที่เปิด → ถามกลางจอ → กดอัปเดตค่อยโหลด ----------
 let upd = { state: 'idle', current: app.getVersion() };
-const sendUpd = (u) => { upd = { ...upd, ...u }; win?.webContents.send('updater', upd); };
+const sendUpd = (u) => { upd = { ...upd, ...u }; send('updater', upd); };
 ipcMain.handle('updater:state', () => upd);
 // เทียบเวอร์ชัน a > b ? (1.10.0 > 1.9.9) — ไม่สนส่วน -beta
 const verNum = (v) => String(v || '').replace(/^v/, '').split('-')[0].split('.').map((x) => parseInt(x, 10) || 0);
@@ -265,7 +284,7 @@ ipcMain.handle('content:watch', (_e, id) => {
   // instance เซิร์ฟเวอร์: mods อยู่ในห้องนิรภัย (ไฟล์ใน mods/ โผล่แค่ตอนเล่น) เลยเฝ้าแค่ resource/shader
   const subs = mc.isCustom(id) ? ['mods', 'resourcepacks', 'shaderpacks'] : ['resourcepacks', 'shaderpacks'];
   const ws = []; let t = null;
-  const fire = () => { clearTimeout(t); t = setTimeout(() => { if (!win?.isDestroyed()) win?.webContents.send('content:changed', id); }, 700); };
+  const fire = () => { clearTimeout(t); t = setTimeout(() => { if (!win?.isDestroyed()) send('content:changed', id); }, 700); };
   for (const sub of subs) { try { const w = fs.watch(path.join(dir, sub), fire); w.on('error', () => {}); ws.push(w); } catch {} }
   try { const w = fs.watch(dir, (_ev, f) => { if (f && subs.includes(String(f))) fire(); }); w.on('error', () => {}); ws.push(w); } catch {}
   cWatch = () => { clearTimeout(t); for (const w of ws) { try { w.close(); } catch {} } };
@@ -346,15 +365,14 @@ ipcMain.handle('instances:manifest', async (_e, id) => mc.isCustom(id) ? custom.
 
 function setPlaying(id) {
   P.playing = id ? { id, since: Date.now() } : null;
-  win?.webContents.send('game:running', id);
+  send('game:running', id);
   updatePresence();
 }
 
 function attachGame(id, child, gameDir, s) {
   const since = Date.now();
   games.set(id, { child, since });
-  const stPath = path.join(gameDir, '.nexia-state.json');
-  try { const st = JSON.parse(fs.readFileSync(stPath, 'utf8')); st.lastPlayed = since; fs.writeFileSync(stPath, JSON.stringify(st, null, 2)); } catch {}
+  if (!mc.isCustom(id)) mc.readState(id).then((st) => mc.writeState(id, { ...st, lastPlayed: since })).catch(() => {});
 
   // เก็บ output ท้าย ๆ ไว้ดูตอนแครช + ส่ง error เข้า log
   const tailLines = [];
@@ -366,10 +384,19 @@ function attachGame(id, child, gameDir, s) {
     for (const l of lines) {
       if (!l.trim() || SECRET.test(l)) continue;
       tailLines.push(l); if (tailLines.length > 80) tailLines.shift();
-      win?.webContents.send('gameout', { id, line: l });
+      send('gameout', { id, line: l });
       if (/\b(ERROR|FATAL)\b|Exception|Caused by|Mixin apply failed|Missing or unsupported mandatory/i.test(l)) log('[game] ' + l.slice(0, 400), 'error', id);
     }
   };
+  // เกมถึงหน้าเมนูแล้ว (โหลดมอดครบ) → ซ่อนไฟล์มอดที่ถอดไว้ไม่ให้เห็นใน Explorer
+  let hidden = false;
+  const READY = /Sound engine started|Created: \d+x\d+x\d+ minecraft:textures\/atlas\/blocks/;
+  const onReady = (d) => {
+    if (hidden || mc.isCustom(id) || !READY.test(d.toString('utf8'))) return;
+    hidden = true;
+    setTimeout(() => { if (games.has(id)) vault.hideLoaded(gameDir).then((n) => n && log(`🔒 ซ่อนไฟล์มอดแล้ว ${n} ไฟล์`, 'info', id)).catch(() => {}); }, 3000);
+  };
+  child.stdout.on('data', onReady); child.stderr.on('data', onReady);
   child.stdout.on('data', onData); child.stderr.on('data', onData);
   child.once('close', (code) => {
     games.delete(id);
@@ -383,7 +410,7 @@ function attachGame(id, child, gameDir, s) {
       if (c.report) log('Crash report: ' + c.report, 'warn', id);
       if (c.hs) log('Java แครช: ' + c.hs, 'warn', id);
       if (!c.report) tailLines.slice(-25).forEach((l) => log('  ' + l.slice(0, 300), 'warn', id));
-      win?.webContents.send('game:crash', { id, code, description: c.description || '', report: c.report || '' });
+      send('game:crash', { id, code, description: c.description || '', report: c.report || '' });
       if (win?.isMinimized()) win.restore();
     }
     setPlaying(null);
@@ -495,7 +522,7 @@ ipcMain.handle('instances:play', async (_e, id) => {
   preps.set(id, ctl);
   const s = getSettings();
   const progress = (p) => {
-    win?.webContents.send('progress', { id, ...p });
+    send('progress', { id, ...p });
     const pct = typeof p.percent === 'number' ? Math.floor(p.percent * 10) * 10 : null; // ทีละ 10% กัน rate limit
     if (!P.prep || P.prep.pct !== pct) { P.prep = { id, pct }; updatePresence(); }
     if (p.text && !['download', 'loader'].includes(p.stage)) log(p.text, 'info', id);
@@ -510,7 +537,7 @@ ipcMain.handle('instances:play', async (_e, id) => {
     const acc = { name: sess.name, uuid: sess.uuid };
     if (mc.isCustom(id)) return await playCustom(id, sess, s, ctl, progress, L);
     progress({ stage: 'fetch', text: 'กำลังดึงข้อมูลจากเซิร์ฟเวอร์...' });
-    const { instance, files } = await mc.api(acc, `/instances/${encodeURIComponent(id)}/manifest`);
+    const { instance, files, wm } = await mc.api(acc, `/instances/${encodeURIComponent(id)}/manifest`);
     L(`${instance.name}: Minecraft ${instance.mc_version} ${instance.loader} ${instance.loader_version || ''} · ${files.length} ไฟล์ · v${instance.version}`);
     const disabled = new Set((getSettings().disabledMods || {})[id] || []);
     const n = await mc.syncFiles(acc, instance, files, progress, L, { signal: ctl.signal, skip: disabled });
@@ -525,9 +552,9 @@ ipcMain.handle('instances:play', async (_e, id) => {
         plan.warn.forEach((w) => L('⚠ ' + w, 'warn'));
         if (disabled.size) L(`ปิดใช้งานไว้ ${disabled.size} มอด`);
         progress({ stage: 'mods', text: `กำลังเตรียมมอด 0/${plan.rels.length}...`, percent: 0 });
-        const bad = await vault.materialize(id, gameDir, plan.rels, (i, t) => progress({ stage: 'mods', text: `กำลังเตรียมมอด ${i}/${t}...`, percent: i / t }));
-        const nx = bad.length ? 0 : await extras.materialize(gameDir, L);
-        if (nx) L(`มอดเสริม (คลังเสริม) ${nx} ตัว`);
+        const bad = await vault.materialize(id, gameDir, plan.rels, (i, t) => progress({ stage: 'mods', text: `กำลังเตรียมมอด ${i}/${t}...`, percent: i / t }), wm);
+        const extraNames = bad.length ? [] : await extras.materialize(gameDir, L);
+        if (extraNames.length) L(`มอดเสริม (คลังเสริม) ${extraNames.length} ตัว`);
         if (bad.blocked?.length && !bad.length) {
           await vault.wipe(gameDir);
           const names = bad.blocked.map((r) => r.split('/').pop()).slice(0, 3).join(', ');
@@ -626,6 +653,7 @@ async function refreshCustom() {
 ipcMain.handle('custom:list', async () => { const l = await refreshCustom(); updatePresence(); return l; });
 ipcMain.handle('custom:create', async (_e, o) => { const m = await custom.create(o || {}); log(`สร้าง instance ${m.name} (Custom)`, 'ok', m.id); await refreshCustom(); return m; });
 ipcMain.handle('custom:update', async (_e, id, o) => { const m = await custom.update(String(id), o || {}); await refreshCustom(); return m; });
+ipcMain.handle('custom:setVideo', async (_e, id, buf, type) => { const r = await custom.setVideo(String(id), buf, String(type || '')); await refreshCustom(); return r; });
 ipcMain.handle('custom:setImage', async (_e, id, kind, dataUrl) => { const r = await custom.setImage(String(id), String(kind), dataUrl ? String(dataUrl) : null); await refreshCustom(); return r; });
 ipcMain.handle('custom:delete', async (_e, id) => {
   if (games.has(id) || busy.has(id)) throw new Error('ปิดเกมก่อนแล้วค่อยลบ instance');
@@ -652,30 +680,30 @@ ipcMain.handle('custom:export', async (_e, id, opt) => {
   return out;
 });
 async function importNxpack(file) {
-  const send = (p) => win?.webContents.send('custom:importProgress', p);
-  send({ text: 'กำลังนำเข้า…' });
+  const prog = (p) => send('custom:importProgress', p);
+  prog({ text: 'กำลังนำเข้า…' });
   try {
-    const m = await custom.importPack(file, null, (l, lv) => log(l, lv || 'info'), send);
+    const m = await custom.importPack(file, null, (l, lv) => log(l, lv || 'info'), prog);
     await refreshCustom(); log(`นำเข้า ${m.name} แล้ว`, 'ok', m.id);
     return m;
-  } finally { send({ done: true }); }
+  } finally { prog({ done: true }); }
 }
 // ---------- มอดแพค Modrinth → instance ของฉัน ----------
 let packBusy = false;
 async function installMrpack(getFile) {
   if (packBusy) throw new Error('กำลังลงมอดแพคอื่นอยู่ — รอให้เสร็จก่อน');
   packBusy = true;
-  const send = (p) => win?.webContents.send('custom:importProgress', p);
+  const prog = (p) => send('custom:importProgress', p);
   const lg = (l, lv) => log(l, lv || 'info');
   try {
-    send({ text: 'กำลังเตรียมมอดแพค…' });
-    const meta = await getFile(send, lg);
-    const { m, failed } = await custom.importMrpack(meta.file, meta, lg, send);
+    prog({ text: 'กำลังเตรียมมอดแพค…' });
+    const meta = await getFile(prog, lg);
+    const { m, failed } = await custom.importMrpack(meta.file, meta, lg, prog);
     if (meta.temp) fs.promises.unlink(meta.file).catch(() => {});
     await refreshCustom(); log(`ลงมอดแพค ${m.name} แล้ว${failed.length ? ` — โหลดไม่สำเร็จ ${failed.length} ไฟล์` : ''}`, failed.length ? 'warn' : 'ok', m.id);
     return { ...m, failed };
   } catch (e) { throw avTag(e); }
-  finally { packBusy = false; send({ done: true }); }
+  finally { packBusy = false; prog({ done: true }); }
 }
 ipcMain.handle('pack:search', (_e, o) => extras.searchPacks({ query: String(o?.query || '').slice(0, 200), offset: o?.offset }));
 ipcMain.handle('pack:versions', (_e, id) => extras.packVersions(String(id)));
@@ -707,7 +735,7 @@ function offerPacks(argv) {
   const files = (argv || []).filter((a) => /\.nxpack$/i.test(a) && fs.existsSync(a));
   if (!files.length) return;
   pendingPacks.push(...files);
-  const go = () => files.forEach((f) => win?.webContents.send('custom:openPack', f));
+  const go = () => files.forEach((f) => send('custom:openPack', f));
   if (win?.webContents.isLoading()) win.webContents.once('did-finish-load', () => setTimeout(go, 1500)); else go();
 }
 ipcMain.handle('custom:pending', () => pendingPacks.slice());
@@ -717,11 +745,11 @@ ipcMain.handle('mods:repair', async (_e, id) => {
   if (mc.isCustom(id)) throw new Error('instance Custom ไม่ต้องซ่อม — มอดเป็นไฟล์ในเครื่องคุณเอง');
   if (games.has(id) || busy.has(id)) throw new Error('ปิดเกม/รอโหลดเสร็จก่อนแล้วค่อยซ่อม');
   busy.add(id);
-  const send = (p) => win?.webContents.send('repair:progress', { id, ...p });
+  const prog = (p) => send('repair:progress', { id, ...p });
   const L = (line, level) => log(line, level, id);
   try {
     L('── ซ่อมมอด ──');
-    send({ text: 'กำลังยืนยันบัญชี...' });
+    prog({ text: 'กำลังยืนยันบัญชี...' });
     let sess;
     try { sess = await auth.session(); } catch (e) { if (/LOGIN_REQUIRED/.test(e.message)) throw new Error('LOGIN_REQUIRED'); throw e; }
     const acc = { name: sess.name, uuid: sess.uuid };
@@ -732,7 +760,7 @@ ipcMain.handle('mods:repair', async (_e, id) => {
     let bad = 0;
     for (let i = 0; i < mods.length; i++) {
       const f = mods[i];
-      send({ text: `กำลังตรวจมอด ${i + 1}/${mods.length}`, percent: (i + 1) / mods.length * 0.5 });
+      prog({ text: `กำลังตรวจมอด ${i + 1}/${mods.length}`, percent: (i + 1) / mods.length * 0.5 });
       let ok = false;
       try { ok = (await vault.has(id, f.path, f.size)) && (await vault.sha1Of(id, f.path)) === f.sha1; } catch {}
       if (!ok) { bad++; L('✗ มอดเสีย/หาย: ' + f.path.split('/').pop(), 'warn'); await mc.removeLocal(id, f.path); }
@@ -740,14 +768,14 @@ ipcMain.handle('mods:repair', async (_e, id) => {
     // โหลดเฉพาะมอดที่เสีย (ไฟล์อื่นอย่าง config ไม่แตะ เพราะผู้เล่นอาจแก้เอง)
     const skip = new Set(files.filter((f) => !mc.isVaulted(f.path)).map((f) => f.path));
     const n = await mc.syncFiles(acc, instance, files, (p) => {
-      if (p.stage === 'download') send({ text: p.text, percent: 0.5 + (p.percent || 0) * 0.5 });
+      if (p.stage === 'download') prog({ text: p.text, percent: 0.5 + (p.percent || 0) * 0.5 });
     }, L, { skip });
     // ของเสริมจากคลังเสริมที่ไฟล์หาย
     const st = await extras.state(gameDir, files.map((f) => f.path));
     const lost = st.list.filter((x) => x.missing);
     L(bad ? `ซ่อมแล้ว: โหลดมอดใหม่ ${n} ไฟล์` : `มอดครบทั้ง ${mods.length} ตัว ไม่มีไฟล์เสีย`, 'ok');
     return { checked: mods.length, bad, fixed: n, lostExtras: lost.map((x) => x.title) };
-  } finally { busy.delete(id); send({ done: true }); }
+  } finally { busy.delete(id); prog({ done: true }); }
 });
 
 // ---------- Screenshots ของ instance ----------
@@ -839,7 +867,7 @@ ipcMain.handle('logs:game:start', (_e, id) => {
   let pos = 0, mtime = 0;
   const read = (first) => {
     fs.stat(file, (err, st) => {
-      if (err) { if (first) win?.webContents.send('gamelog', { id, reset: true, text: '' }); return; }
+      if (err) { if (first) send('gamelog', { id, reset: true, text: '' }); return; }
       if (st.size < pos || st.mtimeMs < mtime) pos = 0; // เกมเปิดใหม่ → ไฟล์ถูกสร้างใหม่
       if (first) pos = Math.max(0, st.size - 200000);
       if (st.size === pos && !first) return;
@@ -847,7 +875,7 @@ ipcMain.handle('logs:game:start', (_e, id) => {
       const stream = fs.createReadStream(file, { start: pos, end: Math.max(pos, st.size - 1), encoding: 'utf8' });
       let text = '';
       stream.on('data', (d) => (text += d));
-      stream.on('end', () => { pos = st.size; mtime = st.mtimeMs; win?.webContents.send('gamelog', { id, reset, text }); });
+      stream.on('end', () => { pos = st.size; mtime = st.mtimeMs; send('gamelog', { id, reset, text }); });
     });
   };
   read(true);

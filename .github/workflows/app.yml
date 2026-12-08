@@ -79,11 +79,15 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           Invoke-WebRequest "https://nexiateam.site/dl/Nexia-Launcher-Full-2.0.1.exe" -OutFile "$env:RUNNER_TEMP\old.exe"
+          Write-Host "ขนาดไฟล์ Electron: $((Get-Item "$env:RUNNER_TEMP\old.exe").Length)"
           Start-Process "$env:RUNNER_TEMP\old.exe" -ArgumentList '/S' -Wait
-          Start-Sleep 3
+          Start-Sleep 5
           Get-Process "Nexia Launcher" -ErrorAction SilentlyContinue | Stop-Process -Force
-          $oldExe = "$env:LOCALAPPDATA\Programs\nexia-launcher\Nexia Launcher.exe"
-          if (-not (Test-Path $oldExe)) { throw "ติดตั้งตัว Electron ไม่สำเร็จ" } else { Write-Host "✓ มีตัว Electron 2.0.1 แล้ว" }
+          $found = Get-ChildItem "$env:LOCALAPPDATA" -Recurse -Filter "Nexia Launcher.exe" -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName
+          Write-Host "Electron ติดตั้งที่: $found"
+          if (-not $found) { throw "ติดตั้งตัว Electron ไม่สำเร็จ" }
+          $oldDir = Split-Path $found[0]
+          Get-ChildItem $oldDir | Format-Table Name
           New-Item -ItemType Directory -Force "$env:APPDATA\.nexia" | Out-Null
           Set-Content "$env:APPDATA\.nexia\keep.txt" "ไฟล์ผู้เล่น"
           $setup = (Get-ChildItem rust/target/release/bundle/nsis/*-setup.exe)[0].FullName
@@ -92,7 +96,7 @@ jobs:
           Start-Sleep 6
           $new = "$env:LOCALAPPDATA\Nexia Launcher\Nexia Launcher.exe"
           if (-not (Test-Path $new)) { throw "ไม่พบตัวใหม่" }
-          if (Test-Path "$env:LOCALAPPDATA\Programs\nexia-launcher") { throw "ตัว Electron เก่ายังอยู่" } else { Write-Host "✓ ตัว Electron ถูกถอนแล้ว" }
+          if (Test-Path "$oldDir\Nexia Launcher.exe") { throw "ตัว Electron เก่ายังอยู่ที่ $oldDir" } else { Write-Host "✓ ตัว Electron ถูกถอนแล้ว ($oldDir)" }
           if (-not (Test-Path "$env:APPDATA\.nexia\keep.txt")) { throw "ไฟล์ผู้เล่นหาย!" } else { Write-Host "✓ ไฟล์ผู้เล่นอยู่ครบ" }
           $sh = New-Object -ComObject WScript.Shell
           foreach ($l in @("$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Nexia Launcher.lnk", "$env:USERPROFILE\Desktop\Nexia Launcher.lnk")) {

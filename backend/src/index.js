@@ -205,6 +205,26 @@ export default {
   },
 };
 
+// /mr/api/<path> → api.modrinth.com/v2/<path> (GET, แคช 5 นาที)
+// /mr/cdn/data/<...> → cdn.modrinth.com/data/<...> (ไฟล์ตรวจ sha1/sha512 ฝั่ง launcher อยู่แล้ว, รองรับ Range)
+async function modrinthRelay(req, url, parts) {
+  const kind = parts[1], rest = url.pathname.split('/').slice(3).join('/');
+  if (!rest || /(^|\/)\.\.(\/|$)/.test(rest)) return err('not found', 404);
+  let target;
+  if (kind === 'api') { if (!/^(search|project|version|versions|tag)\b/.test(rest)) return err('not found', 404); target = 'https://api.modrinth.com/v2/' + rest + url.search; }
+  else if (kind === 'cdn') { if (!/^data\/[A-Za-z0-9]{8}\/versions\//.test(rest)) return err('not found', 404); target = 'https://cdn.modrinth.com/' + rest; }
+  else return err('not found', 404);
+  const h = { 'User-Agent': 'NexiaStudio/NexiaLauncher-relay (nexiateam.site)' };
+  const range = req.headers.get('Range'); if (range && kind === 'cdn') h.Range = range;
+  const r = await fetch(target, { method: req.method, headers: h, cf: kind === 'api' ? { cacheTtl: 300, cacheEverything: true } : { cacheTtl: 86400, cacheEverything: !range } });
+  const out = new Headers();
+  for (const k of ['Content-Type', 'Content-Length', 'Content-Range', 'Accept-Ranges', 'ETag', 'Last-Modified']) { const v = r.headers.get(k); if (v) out.set(k, v); }
+  if (kind === 'api') out.set('Content-Type', 'application/json; charset=utf-8');
+  out.set('Cache-Control', kind === 'api' ? 'public, max-age=300' : 'public, max-age=86400');
+  out.set('Access-Control-Allow-Origin', '*');
+  return new Response(r.body, { status: r.status, headers: out });
+}
+
 // ใส่ header ความปลอดภัยให้ทุก response
 function harden(res, req) {
   const h = new Headers(res.headers);
@@ -234,6 +254,8 @@ async function route(req, env) {
       if (url.pathname === '/lx') return Response.redirect(url.origin + '/lx/' + url.search, 301);
       return lucidus(req, env, url, parts.slice(1), '/lx');
     }
+    // ทางสำรองไป Modrinth สำหรับคนที่เน็ตเข้า Modrinth ตรงๆ ไม่ได้ (launcher ลองตรงก่อนเสมอ)
+    if (parts[0] === 'mr' && (req.method === 'GET' || req.method === 'HEAD')) return modrinthRelay(req, url, parts);
     // GET /media/<instance>/<icon|banner> — รูปสาธารณะ (ไม่ต้องล็อกอิน)
     if (parts[0] === 'media' && req.method === 'GET') {
       const [, id, kind] = parts;

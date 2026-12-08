@@ -338,6 +338,33 @@ ipcMain.handle('account:login', async () => {
 ipcMain.handle('account:logout', () => { auth.logout(); log('ออกจากระบบ'); });
 
 // ---------- instances ----------
+// ---------- แคชวิดีโอแบนเนอร์ไว้ในเครื่อง: โหลดครั้งเดียว ครั้งต่อไปเปิดจากไฟล์ทันที ----------
+const mediaJobs = new Map();
+const mediaDir = () => path.join(process.env.APPDATA || os.homedir(), '.nexia', 'cache', 'media');
+function cachedVideo(url) {
+  if (!/^https:\/\//.test(url) || !/[?&]t=video\b/.test(url)) return null;
+  const key = require('crypto').createHash('sha1').update(url).digest('hex').slice(0, 24);
+  const base = path.join(mediaDir(), key);
+  for (const ext of ['.mp4', '.webm']) if (fs.existsSync(base + ext)) return require('url').pathToFileURL(base + ext).href + '?t=video';
+  if (!mediaJobs.has(key)) mediaJobs.set(key, (async () => {
+    try {
+      await fs.promises.mkdir(mediaDir(), { recursive: true });
+      const tmp = base + '.dl';
+      await mc.download(url, tmp, {}, { label: 'แบนเนอร์วิดีโอ', retries: 3 });
+      const head = Buffer.alloc(8); const fd = await fs.promises.open(tmp, 'r'); await fd.read(head, 0, 8, 0); await fd.close();
+      const ext = head.subarray(4, 8).toString('latin1') === 'ftyp' ? '.mp4' : head.readUInt32BE(0) === 0x1a45dfa3 ? '.webm' : null;
+      if (!ext) { await fs.promises.rm(tmp, { force: true }); return; }
+      await fs.promises.rename(tmp, base + ext);
+      // เก็บไม่เกิน ~400MB — ลบไฟล์เก่าสุดก่อน
+      const all = (await fs.promises.readdir(mediaDir())).filter((f) => /\.(mp4|webm)$/.test(f));
+      const st = await Promise.all(all.map(async (f) => ({ f, ...(await fs.promises.stat(path.join(mediaDir(), f))) })));
+      let total = st.reduce((a, x) => a + x.size, 0);
+      for (const x of st.sort((a, b) => a.mtimeMs - b.mtimeMs)) { if (total < 400 * 1048576) break; if (x.f.startsWith(key)) continue; await fs.promises.rm(path.join(mediaDir(), x.f), { force: true }).catch(() => {}); total -= x.size; }
+      send('media:ready');
+    } catch {} finally { mediaJobs.delete(key); }
+  })());
+  return null;
+}
 ipcMain.handle('instances:list', async () => {
   const acc = await currentAccount();
   if (!acc) throw new Error('NO_ACCOUNT');
@@ -355,6 +382,7 @@ ipcMain.handle('instances:list', async () => {
     i.lastPlayed = st.lastPlayed || 0;
     i.ram = s.ramOverrides[i.id] || s.defaultRam || i.ram_mb;
     i.running = busy.has(i.id);
+    if (i.banner_url) { i.banner_src = i.banner_url; const local = cachedVideo(i.banner_url); if (local) i.banner_url = local; }
     P.insts.set(i.id, i);
   }
   updatePresence(); watchGame();

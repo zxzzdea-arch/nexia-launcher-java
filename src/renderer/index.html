@@ -2,7 +2,7 @@
 <html lang="th">
 <head>
 <meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https: data:; style-src 'self' 'unsafe-inline'; font-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https: data: file:; media-src 'self' https: file: blob:; style-src 'self' 'unsafe-inline'; font-src 'self'">
 <title>Nexia Launcher</title>
 <link rel="stylesheet" href="style.css">
 <script src="boot.js"></script>
@@ -137,24 +137,36 @@
 
       <!-- Instance -->
       <section class="view hide" id="v-instance">
-        <div class="banner" id="iBanner">
+        <div class="stage" id="iBanner">
           <div class="bannerArt" id="iArt"></div>
-          <button class="back" id="backBtn"><svg><use href="#i-back"/></svg>กลับ</button>
+          <div class="stageShade"></div>
+          <button class="back" id="backBtn" title="กลับ" aria-label="กลับ"><svg><use href="#i-back"/></svg></button>
+          <div class="stageTools">
+            <button class="sTool" id="iFolder" title="เปิดโฟลเดอร์"><svg><use href="#i-folder"/></svg></button>
+            <button class="sTool" data-jump="shots" title="Screenshots"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="14" rx="3"/><circle cx="12" cy="13" r="3.5"/><path d="M8 6l1.5-2h5L16 6"/></svg></button>
+            <button class="sTool" data-jump="logs" title="Log"><svg><use href="#i-log"/></svg></button>
+          </div>
+          <div class="stageProg"><div class="progress hide" id="iProgress"><div class="pRow"><span class="pText" id="iPText"></span><button class="btn ghost sm hide" id="iPCopy"><svg><use href="#i-copy"/></svg>คัดลอก</button><span class="pPct" id="iPPct"></span></div><div class="bar"><i id="iPBar"></i></div></div></div>
           <div class="bannerBody">
             <div class="instIcon xl" id="iIcon"></div>
             <div class="instMeta">
               <div class="eyebrow caps" id="iEyebrow"></div>
               <h1 class="display" id="iName"></h1>
               <div class="chips" id="iChips"></div>
-            </div>
-            <div class="instActions">
-              <button class="btn icon ghost" id="iFolder" title="เปิดโฟลเดอร์"><svg><use href="#i-folder"/></svg></button>
-              <button class="btn stop hide" id="iStop" title="หยุด"><svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></svg><span>หยุด</span></button>
-              <button class="btn play" id="iPlay"><svg><use href="#i-play"/></svg><span>เล่น</span></button>
+              <div class="stageFacts" id="iFacts"></div>
             </div>
           </div>
+          <div class="instActions">
+
+            <div class="playRow">
+              <button class="stopTxt hide" id="iStop" title="หยุด"><span>ยกเลิก</span></button>
+              <button class="gearBtn" id="iGear" title="ตั้งค่า instance" aria-label="ตั้งค่า instance"><svg><use href="#i-gear"/></svg></button>
+              <button class="playWord" id="iPlay"><span class="pw" data-t="PLAY">PLAY</span><small class="pSub" id="iPlaySub"></small></button>
+            </div>
+          </div>
+          <button class="scrollCue" id="iCue">รายละเอียด<svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>
         </div>
-        <div class="progress hide" id="iProgress"><div class="pRow"><span class="pText" id="iPText"></span><button class="btn ghost sm hide" id="iPCopy"><svg><use href="#i-copy"/></svg>คัดลอก</button><span class="pPct" id="iPPct"></span></div><div class="bar"><i id="iPBar"></i></div></div>
+        <div class="stageBelow" id="iBelow">
         <div class="tabs"><span class="tabInk" id="tabInk"></span>
           <button class="tab on" data-tab="overview">ภาพรวม</button>
           <button class="tab" data-tab="content">เนื้อหา</button>
@@ -240,6 +252,7 @@
               <button class="btn hold" id="iClear"><span class="holdFill"></span><span class="holdTxt">กดค้างเพื่อล้าง instance</span></button></div>
           </div>
         </div>
+              </div>
       </section>
 
       <!-- Logs -->
@@ -402,12 +415,12 @@
     <div class="libTop"><div><b id="cModalTitle">สร้าง instance</b><div class="muted small">Custom · เก็บในเครื่องคุณเท่านั้น</div></div><button class="btn icon sm" id="cX">✕</button></div>
     <label class="lbl">ชื่อ instance</label>
     <input id="cName" maxlength="48" placeholder="เช่น Survival กับเพื่อน">
-    <label class="lbl">รูปของ instance <span class="muted small">· ไม่เกิน 5 MB (PNG / JPG / WebP / GIF)</span></label>
+    <label class="lbl">รูปของ instance <span class="muted small">· รูปไม่เกิน 5 MB · แบนเนอร์เป็นวิดีโอ MP4/WebM ได้ไม่เกิน 30 MB</span></label>
     <div class="cImgs">
-      <div class="cPic cBanner" id="cBanner" data-img="banner" title="คลิกเพื่อเลือกรูปแบนเนอร์"><span class="cPicHint"><svg><use href="#i-plus"/></svg>แบนเนอร์</span><button class="cPicX hide" data-imgx="banner" title="ลบรูป">✕</button></div>
+      <div class="cPic cBanner" id="cBanner" data-img="banner" title="คลิกเพื่อเลือกรูปหรือวิดีโอแบนเนอร์ (MP4 / WebM ไม่เกิน 30 MB)"><span class="cPicHint"><svg><use href="#i-plus"/></svg>แบนเนอร์ · รูป/วิดีโอ</span><button class="cPicX hide" data-imgx="banner" title="ลบรูป">✕</button></div>
       <div class="cPic cIcon" id="cIcon" data-img="icon" title="คลิกเพื่อเลือกรูปไอคอน"><span class="cPicHint"><svg><use href="#i-plus"/></svg>ไอคอน</span><button class="cPicX hide" data-imgx="icon" title="ลบรูป">✕</button></div>
     </div>
-    <input type="file" id="cImgFile" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
+    <input type="file" id="cImgFile" accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm" hidden>
     <label class="lbl">Loader</label>
     <div class="seg" id="cLoader" style="display:inline-flex"><button data-l="vanilla">Vanilla</button><button data-l="fabric">Fabric</button><button data-l="forge">Forge</button><button data-l="neoforge">NeoForge</button></div>
     <div class="cRow">

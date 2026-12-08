@@ -116,16 +116,15 @@ pub async fn download(nx: &Arc<Nx>) -> R {
 pub fn install(nx: &Arc<Nx>) -> R {
     let v = nx.upd.lock().unwrap()["version"].as_str().unwrap_or("").to_string();
     let Some(f) = std::fs::read_dir(std::env::temp_dir().join("nexia-update")).ok().into_iter().flatten().flatten().map(|e| e.path()).find(|p| p.to_string_lossy().contains(&v) && p.extension().map(|e| e == "exe").unwrap_or(false)) else { return err("ยังไม่ได้โหลดตัวอัปเดต") };
-    let me = std::env::current_exe().map_err(|e| e.to_string())?;
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         // cmd /C "<...>" : cmd ตัดเครื่องหมายคำพูดตัวแรก/ตัวสุดท้ายออก จึงครอบอีกชั้น
-        let cmd = format!("\"\"{}\" /S & start \"\" \"{}\"\"", f.display(), me.display());
+        let cmd = format!("\"\"{}\" /S --force-run\"", f.display());
         std::process::Command::new("cmd").arg("/C").raw_arg(cmd).creation_flags(0x0800_0000).spawn().map_err(|e| e.to_string())?;
     }
     #[cfg(not(windows))]
-    let _ = (f, me);
+    let _ = f;
     nx.app.exit(0);
     Ok(Value::Null)
 }

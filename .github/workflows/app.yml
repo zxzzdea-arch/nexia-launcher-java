@@ -89,8 +89,19 @@ jobs:
           function Check($ok, $msg) { if ($ok) { Write-Host "✓ $msg" } else { Write-Host "✗ $msg"; $script:fails += $msg } }
           $old = (Get-ChildItem old-dist/*.exe | Where-Object { $_.Name -notmatch 'uninstall' })[0].FullName
           Write-Host "ตัวติดตั้ง Electron: $old ($((Get-Item $old).Length) bytes)"
-          $o = Start-Process $old -ArgumentList '/S' -PassThru -Wait
-          Write-Host "Electron installer exit $($o.ExitCode)"
+          # รอเฉพาะตัวติดตั้งเอง (Start-Process -Wait ของ PowerShell 7 รอโปรแกรมลูกทุกตัวด้วย → ค้างถ้าแอปถูกเปิด)
+          function RunWait($file, $argList, $sec) {
+            $pr = Start-Process -FilePath $file -ArgumentList $argList -PassThru
+            if (-not $pr.WaitForExit($sec * 1000)) {
+              Write-Host "✗ $([IO.Path]::GetFileName($file)) ไม่จบใน $sec วิ — โปรเซสที่เปิดอยู่:"
+              Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'nexia|uninstall|setup|Au_' } | Format-Table ProcessId,ParentProcessId,Name,CommandLine -AutoSize | Out-String -Width 400 | Write-Host
+              $script:fails += "$([IO.Path]::GetFileName($file)) ค้าง"
+              return -1
+            }
+            return $pr.ExitCode
+          }
+          $o = RunWait $old @('/S') 180
+          Write-Host "Electron installer exit $o"
           Start-Sleep 5
           Get-Process "Nexia Launcher" -ErrorAction SilentlyContinue | Stop-Process -Force
           Write-Host "── LOCALAPPDATA\Programs:"; Get-ChildItem "$env:LOCALAPPDATA\Programs" -ErrorAction SilentlyContinue | Format-Table Name
@@ -103,8 +114,8 @@ jobs:
           Set-Content "$env:APPDATA\.nexia\keep.txt" "ไฟล์ผู้เล่น"
 
           $setup = (Get-ChildItem rust/target/release/bundle/nsis/*-setup.exe)[0].FullName
-          $i = Start-Process -FilePath $setup -ArgumentList '/S','--updated','--force-run' -PassThru -Wait
-          Write-Host "Rust installer exit $($i.ExitCode)"
+          $i = RunWait $setup @('/S','--updated','--force-run') 180
+          Write-Host "Rust installer exit $i"
           Start-Sleep 8
           $new = "$env:LOCALAPPDATA\Nexia Launcher\Nexia Launcher.exe"
           Check (Test-Path $new) "ติดตั้งตัวใหม่ที่ $new"

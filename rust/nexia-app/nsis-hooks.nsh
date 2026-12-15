@@ -5,11 +5,13 @@
 !include FileFunc.nsh
 
 !macro NEXIA_REMOVE_OLD DIR
-  IfFileExists "${DIR}\Uninstall Nexia Launcher.exe" 0 +4
-    ; _?= = รันตัวถอนในที่เดิม (ไม่ก๊อปไป temp) เพื่อให้ ExecWait รอจนเสร็จจริง
+  ; มีตัวถอนของเก่า → รันให้เสร็จก่อน (_?= = รันในที่เดิม ExecWait จะรอจนจบจริง) แล้วลบโฟลเดอร์ทิ้ง
+  IfFileExists "${DIR}\Uninstall Nexia Launcher.exe" 0 +5
     ExecWait '"${DIR}\Uninstall Nexia Launcher.exe" /S /KEEP_APP_DATA --updated _?=${DIR}'
-    StrCpy $3 "1"
     Sleep 300
+    RMDir /r "${DIR}"
+    StrCpy $3 "1"
+  ; ไม่มีตัวถอนแต่ยังมีตัวแอปเก่าค้าง → ลบโฟลเดอร์
   IfFileExists "${DIR}\Nexia Launcher.exe" 0 +3
     RMDir /r "${DIR}"
     StrCpy $3 "1"

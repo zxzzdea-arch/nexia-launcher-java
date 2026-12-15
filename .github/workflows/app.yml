@@ -79,7 +79,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           npm install --no-audit --no-fund
-          npx electron-builder --win nsis --x64 --publish never -c.extraMetadata.version=2.0.1 -c.directories.output=old-dist
+          npx electron-builder --win nsis --x64 --publish never '--config.extraMetadata.version=2.0.1' '--config.directories.output=old-dist'
           Get-ChildItem old-dist -File | Format-Table Name,Length
 
       - name: ย้ายจาก Electron 2.0.1 (ทำแบบเดียวกับตัวอัปเดตของ Electron) — เช็กทุกข้อแล้วสรุปทีเดียว

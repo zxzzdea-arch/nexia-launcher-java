@@ -6,7 +6,8 @@ use std::path::PathBuf;
 
 pub fn defaults() -> Value {
     json!({ "defaultRam": 0, "ramOverrides": {}, "javaPath": "", "minimizeOnPlay": true, "javaArgs": "", "discordRpc": true,
-            "disabledMods": {}, "javaOverrides": {}, "lang": "th", "accent": "#ffffff", "tone": "dark" })
+            "disabledMods": {}, "javaOverrides": {}, "lang": "th", "accent": "#ffffff", "tone": "dark",
+            "layout": "rail", "motion": "auto" })
 }
 
 fn file() -> PathBuf { paths::nexia_root().join(".sys").join("settings.json") }
@@ -21,7 +22,10 @@ fn clean(k: &str, v: &Value) -> Option<Value> {
     Some(match k {
         "defaultRam" => json!(v.as_f64().unwrap().round().min(65536.0) as u64),
         "accent" => { let s = v.as_str().unwrap(); if s.len() == 7 && s.starts_with('#') && s[1..].bytes().all(|c| c.is_ascii_hexdigit()) { v.clone() } else { return None } }
-        "tone" => { if ["dark", "light"].contains(&v.as_str().unwrap()) { v.clone() } else { return None } }
+        // ต้องตรงกับปุ่มในหน้าตั้งค่า (เดิมรับแค่ dark/light → โทนอื่นถูกรีเซ็ต)
+        "tone" => { if ["dark", "black", "slate", "warm", "light"].contains(&v.as_str().unwrap()) { v.clone() } else { return None } }
+        "layout" => { if ["rail", "dock", "top"].contains(&v.as_str().unwrap()) { v.clone() } else { return None } }
+        "motion" => { if ["auto", "full", "calm", "off"].contains(&v.as_str().unwrap()) { v.clone() } else { return None } }
         "lang" => { if ["th", "en"].contains(&v.as_str().unwrap()) { v.clone() } else { return None } }
         _ => v.clone(),
     })
@@ -68,6 +72,11 @@ mod tests {
         assert_eq!(clean("discordRpc", &json!("yes")), None);
         assert_eq!(clean("defaultRam", &json!(999999)), Some(json!(65536)));
         assert_eq!(clean("unknown", &json!(1)), None);
+        for t in ["dark", "black", "slate", "warm"] { assert_eq!(clean("tone", &json!(t)), Some(json!(t)), "tone {t}"); }
+        assert_eq!(clean("tone", &json!("neon")), None);
+        assert_eq!(clean("layout", &json!("dock")), Some(json!("dock")));
+        assert_eq!(clean("layout", &json!("x")), None);
+        assert_eq!(clean("motion", &json!("calm")), Some(json!("calm")));
         let s = json!({ "defaultRam": 0, "ramOverrides": { "a": 8192 }, "javaOverrides": { "a": "C:/j/javaw.exe" }, "javaPath": "" });
         assert_eq!(ram_for(&s, "a", 4096), 8192);
         assert_eq!(ram_for(&s, "b", 4096), 4096);

@@ -88,6 +88,38 @@
 .dirChips button{font:inherit;font-size:12px;padding:4px 10px;border-radius:999px;border:1px solid var(--line,#2a2a30);background:transparent;color:inherit;cursor:pointer;opacity:.8}
 .dirChips button:hover{opacity:1}
 .dirChips button.on{background:#fff;border-color:#fff;color:#0b0b0d;font-weight:600;opacity:1}
+
+/* ประกาศ */
+.newsGrid{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:16px;align-items:start}
+@media (max-width:860px){.newsGrid{grid-template-columns:1fr}}
+.styleChips{display:flex;gap:6px;flex-wrap:wrap}
+.styleChips button{font:inherit;font-size:13px;padding:6px 12px;border-radius:99px;border:1px solid var(--line);background:none;color:var(--mute);cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+.styleChips button i{width:8px;height:8px;border-radius:50%;background:var(--c)}
+.styleChips button.on{color:var(--text);border-color:var(--c);background:color-mix(in srgb,var(--c) 14%,transparent)}
+.imgDrop{border:1px dashed #333;border-radius:12px;min-height:86px;display:grid;place-items:center;color:var(--mute);font-size:13px;cursor:pointer;overflow:hidden;position:relative;background:#0d0d0f}
+.imgDrop.over{border-color:#fff;color:var(--text)}
+.imgDrop img{width:100%;aspect-ratio:16/8;object-fit:cover;display:block}
+.imgDrop .rm{position:absolute;top:8px;right:8px}
+.toggles{display:flex;gap:14px;flex-wrap:wrap;margin-top:12px}
+.toggles label{display:flex;align-items:center;gap:7px;margin:0;color:var(--text);font-size:13px;cursor:pointer}
+.toggles input{width:auto;accent-color:#fff}
+.pv{position:sticky;top:16px}
+.pvBox{background:radial-gradient(circle at 70% 0,#1d1a2c,#0b0b0d 70%);border:1px solid var(--line);border-radius:16px;padding:18px;min-height:200px}
+.nCard{--c:139,123,255;position:relative;overflow:hidden;border-radius:18px;background:rgba(24,24,27,.9);border:1px solid #2b2b30;box-shadow:0 24px 60px -18px rgba(0,0,0,.75);animation:nIn .7s cubic-bezier(.34,1.56,.64,1) both}
+@keyframes nIn{from{opacity:0;transform:translateX(30px) scale(.94);filter:blur(5px)}to{opacity:1;transform:none;filter:none}}
+.nCard::before{content:"";position:absolute;inset:0 0 auto;height:2px;background:linear-gradient(90deg,transparent,rgb(var(--c)),transparent)}
+.nCard[data-style=update]{--c:134,227,176}.nCard[data-style=event]{--c:190,150,255}.nCard[data-style=warn]{--c:242,193,78}
+.nImg{display:block;width:100%;aspect-ratio:16/8;object-fit:cover}
+.nBody{padding:13px 16px 14px;display:flex;flex-direction:column;gap:6px}
+.nTop{font-size:11px;color:var(--mute);display:flex;gap:8px}.nTag{color:rgb(var(--c));font-weight:600}
+.nTitle{font-size:15px;font-weight:600}.nText{font-size:13px;color:#c9c9cf;white-space:pre-line;overflow-wrap:anywhere}
+.nLink{align-self:flex-start;margin-top:4px;padding:7px 12px;border-radius:10px;font-size:12.5px;font-weight:600;background:rgb(var(--c));color:#000;text-decoration:none}
+.newsRow{display:flex;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.newsRow:last-child{border-bottom:0}
+.newsRow img,.newsRow .ph{width:64px;height:40px;border-radius:8px;object-fit:cover;background:#18181b;flex:none}
+.newsRow .t{flex:1;min-width:0}.newsRow .t b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.newsRow.off{opacity:.5}
+.dotc{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;background:rgb(var(--c))}
 </style>
 </head>
 <body>
@@ -96,6 +128,7 @@
   <nav>
     <button data-tab="players" class="on">Whitelist</button>
     <button data-tab="instances">Instances</button>
+    <button data-tab="news">ประกาศ</button>
     <button data-tab="leak">เช็กมอดหลุด</button>
     <button data-tab="settings">ตั้งค่า</button>
   </nav>
@@ -158,6 +191,49 @@
     </div>
   </section>
 
+
+  <!-- ประกาศ -->
+  <section id="tab-news" class="hide">
+    <div class="newsGrid">
+      <div>
+        <div class="card">
+          <div class="flex"><h2 style="margin:0" id="newsFormTitle">สร้างประกาศ</h2><button class="btn ghost hide" id="newsCancel" style="margin-left:auto">ยกเลิกการแก้ไข</button></div>
+          <div class="muted small" style="margin:4px 0 6px">ประกาศจะเด้งขึ้นมุมขวาบนของ launcher ผู้เล่นทุกคน (ภายในไม่กี่นาที) และดูย้อนหลังได้ที่ปุ่มกระดิ่ง</div>
+          <label>ประเภท</label>
+          <div class="styleChips" id="nStyle">
+            <button data-s="info" style="--c:rgb(139,123,255)" class="on"><i></i>ประกาศ</button>
+            <button data-s="update" style="--c:rgb(134,227,176)"><i></i>อัปเดต</button>
+            <button data-s="event" style="--c:rgb(190,150,255)"><i></i>กิจกรรม</button>
+            <button data-s="warn" style="--c:rgb(242,193,78)"><i></i>สำคัญ</button>
+          </div>
+          <label>หัวข้อ</label><input id="nTitle" maxlength="120" placeholder="เช่น ZERO DAY ซีซั่น 2 เปิดแล้ว!">
+          <label>ข้อความ</label><textarea id="nBody" maxlength="2000" rows="4" placeholder="รายละเอียด (ขึ้นบรรทัดใหม่ได้)"></textarea>
+          <label>รูป (ไม่ใส่ก็ได้)</label>
+          <div class="imgDrop" id="nImgDrop" tabindex="0"><span>คลิก หรือลากรูปมาวาง · png / jpg / webp / gif ไม่เกิน 8MB</span></div>
+          <input type="file" id="nImgFile" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
+          <div class="row">
+            <div><label>ลิงก์ (https://…)</label><input id="nLink" maxlength="500" placeholder="https://discord.gg/..."></div>
+            <div><label>ข้อความบนปุ่มลิงก์</label><input id="nLinkText" maxlength="40" placeholder="เปิดลิงก์"></div>
+          </div>
+          <label>หมดอายุ (ไม่ใส่ = แสดงตลอด)</label><input id="nUntil" type="datetime-local" style="max-width:260px">
+          <div class="toggles">
+            <label><input type="checkbox" id="nPopup" checked>เด้งขึ้นมาให้เห็น</label>
+            <label><input type="checkbox" id="nPinned">ปักหมุดไว้บนสุด (ไม่ปิดเอง)</label>
+            <label><input type="checkbox" id="nHidden">ซ่อนไว้ก่อน</label>
+          </div>
+          <div class="flex" style="margin-top:16px"><button class="btn" id="nSave">ประกาศเลย</button><span class="muted small" id="nState"></span></div>
+        </div>
+        <div class="card">
+          <div class="flex"><h2 style="margin:0">ประกาศทั้งหมด</h2><span class="muted small" id="newsCount"></span></div>
+          <div id="newsRows" style="margin-top:6px"></div>
+        </div>
+      </div>
+      <div class="pv">
+        <div class="muted small" style="margin-bottom:8px">ตัวอย่างใน launcher</div>
+        <div class="pvBox" id="nPreview"></div>
+      </div>
+    </div>
+  </section>
   <!-- เช็กมอดหลุด -->
   <section id="tab-leak" class="hide">
     <div class="card">
@@ -265,7 +341,7 @@ const guard = (fn) => async (...a) => { try { await fn(...a); } catch (e) { toas
 
 function showTab(name){
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === name));
-  ['players','instances','leak','settings'].forEach(t => $('tab-'+t).classList.toggle('hide', t !== name));
+  ['players','instances','news','leak','settings'].forEach(t => $('tab-'+t).classList.toggle('hide', t !== name));
 }
 document.querySelectorAll('nav button').forEach(b => b.onclick = () => showTab(b.dataset.tab));
 
@@ -695,6 +771,102 @@ $('wlClose').onclick = guard(async () => {
   renderInstRows(); renderWl(); toast('เปลี่ยนเป็นเฉพาะคนในรายชื่อแล้ว');
 });
 
+
+// ---------- ประกาศ ----------
+const NTAG = { info: 'ประกาศ', update: 'อัปเดต', event: 'กิจกรรม', warn: 'สำคัญ' };
+let news = [], nEdit = null, nImage = '', nStyleV = 'info';
+const nForm = () => ({
+  title: $('nTitle').value.trim(), body: $('nBody').value.trim(), image: nImage, style: nStyleV,
+  link: $('nLink').value.trim(), linkText: $('nLinkText').value.trim(),
+  popup: $('nPopup').checked, pinned: $('nPinned').checked, hidden: $('nHidden').checked,
+  until: $('nUntil').value ? new Date($('nUntil').value).getTime() : 0,
+});
+function nCardHtml(x){
+  return `<div class="nCard" data-style="${esc(x.style)}">${x.image ? `<img class="nImg" src="${esc(x.image)}" alt="">` : ''}<div class="nBody">
+    <div class="nTop"><span class="nTag">● ${esc(NTAG[x.style] || 'ประกาศ')}</span><span>เมื่อสักครู่</span>${x.pinned ? '<span>· ปักหมุด</span>' : ''}</div>
+    ${x.title ? `<div class="nTitle">${esc(x.title)}</div>` : ''}${x.body ? `<div class="nText">${esc(x.body)}</div>` : ''}
+    ${/^https:\/\//i.test(x.link) ? `<a class="nLink" href="${esc(x.link)}" target="_blank" rel="noopener">🔗 ${esc(x.linkText || 'เปิดลิงก์')}</a>` : ''}</div></div>`;
+}
+let pvT = 0;
+function nPreview(anim){
+  const f = nForm();
+  if (!f.title && !f.body && !f.image) { $('nPreview').innerHTML = '<div class="muted small" style="text-align:center;padding:60px 0">พิมพ์หัวข้อหรือข้อความเพื่อดูตัวอย่าง</div>'; return; }
+  const old = $('nPreview').querySelector('.nCard');
+  $('nPreview').innerHTML = nCardHtml(f);
+  if (!anim && old) $('nPreview').querySelector('.nCard').style.animation = 'none';
+}
+['nTitle','nBody','nLink','nLinkText'].forEach(id => $(id).addEventListener('input', () => { clearTimeout(pvT); pvT = setTimeout(() => nPreview(false), 60); }));
+['nPinned'].forEach(id => $(id).addEventListener('change', () => nPreview(false)));
+$('nStyle').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; nStyleV = b.dataset.s; $('nStyle').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); nPreview(true); });
+function nSetImage(u){
+  nImage = u || '';
+  const d = $('nImgDrop');
+  d.innerHTML = nImage ? `<img src="${esc(nImage)}" alt=""><button class="btn bad rm" type="button">ลบรูป</button>` : '<span>คลิก หรือลากรูปมาวาง · png / jpg / webp / gif ไม่เกิน 8MB</span>';
+  const rm = d.querySelector('.rm'); if (rm) rm.addEventListener('click', e => { e.stopPropagation(); nSetImage(''); nPreview(false); });
+}
+const nUpload = guard(async (file) => {
+  if (!file) return;
+  if (!/^image\/(png|jpeg|webp|gif)$/.test(file.type)) throw new Error('รองรับเฉพาะรูป png / jpg / webp / gif');
+  if (file.size > 8 * 1048576) throw new Error('รูปใหญ่เกิน 8MB');
+  $('nImgDrop').innerHTML = '<span>กำลังอัปโหลด…</span>';
+  try { const r = await api('/news/image', { method: 'POST', body: file, headers: { 'Content-Type': file.type } }); nSetImage(r.url); nPreview(true); }
+  catch (e) { nSetImage(nImage); throw e; }
+});
+$('nImgDrop').addEventListener('click', e => { if (!e.target.closest('.rm')) $('nImgFile').click(); });
+$('nImgDrop').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('nImgFile').click(); } });
+$('nImgFile').addEventListener('change', () => { nUpload($('nImgFile').files[0]); $('nImgFile').value = ''; });
+$('nImgDrop').addEventListener('dragover', e => { e.preventDefault(); $('nImgDrop').classList.add('over'); });
+$('nImgDrop').addEventListener('dragleave', () => $('nImgDrop').classList.remove('over'));
+$('nImgDrop').addEventListener('drop', e => { e.preventDefault(); $('nImgDrop').classList.remove('over'); nUpload(e.dataTransfer.files[0]); });
+function nReset(){
+  nEdit = null; ['nTitle','nBody','nLink','nLinkText','nUntil'].forEach(id => $(id).value = '');
+  $('nPopup').checked = true; $('nPinned').checked = false; $('nHidden').checked = false;
+  nStyleV = 'info'; $('nStyle').querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.s === 'info'));
+  nSetImage(''); $('newsFormTitle').textContent = 'สร้างประกาศ'; $('nSave').textContent = 'ประกาศเลย'; $('newsCancel').classList.add('hide'); nPreview(false);
+}
+const localDT = (t) => { const d = new Date(t - new Date(t).getTimezoneOffset() * 60000); return d.toISOString().slice(0, 16); };
+function nLoad(x){
+  nEdit = x.id; $('nTitle').value = x.title || ''; $('nBody').value = x.body || ''; $('nLink').value = x.link || ''; $('nLinkText').value = x.linkText || '';
+  $('nUntil').value = x.until ? localDT(x.until) : ''; $('nPopup').checked = x.popup !== false; $('nPinned').checked = !!x.pinned; $('nHidden').checked = !!x.hidden;
+  nStyleV = x.style || 'info'; $('nStyle').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.s === nStyleV));
+  nSetImage(x.image || ''); $('newsFormTitle').textContent = 'แก้ไขประกาศ'; $('nSave').textContent = 'บันทึกการแก้ไข'; $('newsCancel').classList.remove('hide');
+  nPreview(true); window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+$('newsCancel').addEventListener('click', nReset);
+$('nSave').addEventListener('click', guard(async () => {
+  const f = nForm();
+  if (!f.title && !f.body && !f.image) throw new Error('ใส่หัวข้อ ข้อความ หรือรูปอย่างน้อย 1 อย่าง');
+  if (f.link && !/^https:\/\//i.test(f.link)) throw new Error('ลิงก์ต้องขึ้นต้นด้วย https://');
+  $('nSave').disabled = true;
+  try {
+    if (nEdit) { await api('/news/' + encodeURIComponent(nEdit), { method: 'PUT', json: f }); toast('บันทึกแล้ว — launcher จะเห็นภายในไม่กี่นาที'); }
+    else { await api('/news', { method: 'POST', json: f }); toast(f.hidden ? 'บันทึกไว้แล้ว (ซ่อนอยู่)' : 'ประกาศแล้ว — launcher จะเห็นภายในไม่กี่นาที'); }
+    nReset(); await loadNews();
+  } finally { $('nSave').disabled = false; }
+}));
+async function loadNews(){
+  news = await api('/news');
+  $('newsCount').textContent = news.length ? `(${news.length})` : '';
+  const now = Date.now();
+  $('newsRows').innerHTML = news.length ? news.map(x => {
+    const exp = x.until && x.until < now;
+    const st = x.hidden ? 'ซ่อนอยู่' : exp ? 'หมดอายุแล้ว' : 'แสดงอยู่';
+    const c = { info: '139,123,255', update: '134,227,176', event: '190,150,255', warn: '242,193,78' }[x.style] || '139,123,255';
+    return `<div class="newsRow ${x.hidden || exp ? 'off' : ''}">${x.image ? `<img src="${esc(x.image)}" alt="">` : '<span class="ph"></span>'}
+      <div class="t"><b>${esc(x.title || x.body || '(รูปอย่างเดียว)')}</b><span class="muted small"><span class="dotc" style="--c:${c}"></span>${esc(NTAG[x.style] || '')} · ${esc(st)} · ${esc(dateTh(x.updated || x.created))}${x.pinned ? ' · ปักหมุด' : ''}</span></div>
+      <button class="btn ghost" data-nhide="${esc(x.id)}">${x.hidden ? 'แสดง' : 'ซ่อน'}</button>
+      <button class="btn ghost" data-nedit="${esc(x.id)}">แก้ไข</button>
+      <button class="btn bad" data-ndel="${esc(x.id)}">ลบ</button></div>`;
+  }).join('') : '<div class="muted small" style="padding:14px 0">ยังไม่มีประกาศ</div>';
+}
+$('newsRows').addEventListener('click', guard(async e => {
+  const ed = e.target.closest('[data-nedit]'), dl = e.target.closest('[data-ndel]'), hd = e.target.closest('[data-nhide]');
+  if (ed) return nLoad(news.find(x => x.id === ed.dataset.nedit));
+  if (hd) { const x = news.find(y => y.id === hd.dataset.nhide); await api('/news/' + encodeURIComponent(x.id), { method: 'PUT', json: { ...x, hidden: !x.hidden } }); toast(x.hidden ? 'แสดงประกาศแล้ว' : 'ซ่อนประกาศแล้ว'); return loadNews(); }
+  if (dl) { if (!confirm('ลบประกาศนี้?')) return; await api('/news/' + encodeURIComponent(dl.dataset.ndel), { method: 'DELETE' }); toast('ลบแล้ว'); if (nEdit === dl.dataset.ndel) nReset(); return loadNews(); }
+}));
+document.querySelector('nav button[data-tab="news"]').addEventListener('click', guard(loadNews));
+nReset();
 async function loadAll(){ await loadPlayers(); await loadInstances(); renderWl(); }
 if (cfg.url && cfg.token) guard(loadAll)(); else showTab('settings');
 

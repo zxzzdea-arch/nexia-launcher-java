@@ -45,6 +45,8 @@
   <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
   <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-13M9 7V4h6v3"/></symbol>
   <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3 2 20h20zM12 10v4M12 17v.5"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></symbol>
   <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></symbol>
 </svg>
 
@@ -85,6 +87,7 @@
     <div class="railSep hide" id="railCSep"></div>
     <div id="railCustom"></div>
     <div class="grow"></div>
+    <button class="railBtn newsBtn" id="newsBtn" data-label="ประกาศ" title="ประกาศ"><svg><use href="#i-bell"/></svg><i class="railDot hide" id="newsDot"></i></button>
     <button class="railBtn" data-view="logs" data-label="Log" title="Log"><svg><use href="#i-log"/></svg></button>
     <button class="railBtn" data-view="version" data-label="เวอร์ชัน" title="Launcher Version"><svg><use href="#i-ver"/></svg><i class="railDot hide" id="railVerDot"></i></button>
     <button class="railBtn" data-view="settings" data-label="ตั้งค่า" title="ตั้งค่า"><svg><use href="#i-gear"/></svg></button>
@@ -189,7 +192,7 @@
             <div class="ctActs">
             <button class="btn sm ghost icon" id="contentReload" title="รีโหลดรายการ (มอดที่หาย / ลงใหม่)"><svg><use href="#i-refresh"/></svg></button>
             <span class="vSep"></span>
-            <button class="btn sm ghost customOnly" id="cAddFiles"><svg><use href="#i-plus"/></svg>เพิ่มไฟล์มอด</button>
+            <button class="btn sm ghost" id="cAddFiles" title="เลือกไฟล์ .jar / .zip หรือลากไฟล์มาวางที่หน้าต่างได้เลย"><svg><use href="#i-plus"/></svg>เพิ่มไฟล์มอด</button>
             <button class="btn sm ghost serverOnly" id="repairBtn" title="ตรวจไฟล์มอดทุกตัวกับเซิร์ฟเวอร์ ตัวไหนเสียหรือหายจะโหลดใหม่ให้">ซ่อมมอด</button>
             <button class="btn sm" id="libOpen" title="ลงมอด / shader / resource pack เพิ่มจาก Modrinth"><svg><use href="#i-search"/></svg>คลังเสริม</button>
             </div>
@@ -371,6 +374,9 @@
   </div>
 </div>
 
+<div class="dropZone" id="dropZone" aria-hidden="true"><div class="dzCard"><div class="dzIcon"><svg><use href="#i-upload"/></svg></div><b id="dzTitle">วางไฟล์เพื่อเพิ่มลง instance</b><span class="muted small" id="dzSub">มอด .jar · shader / resource pack .zip</span></div></div>
+<div class="newsStack" id="newsStack"></div>
+<div class="newsPanel" id="newsPanel" aria-hidden="true"><div class="npHead"><b>ประกาศ</b><button class="btn icon ghost sm" id="newsClose" title="ปิด">✕</button></div><div class="npList" id="newsList"></div></div>
 <div class="toast hide" id="toast"></div>
 <div class="skinModal hide" id="skinModal" role="dialog" aria-modal="true" aria-label="สกินของฉัน">
   <div class="skinBox">

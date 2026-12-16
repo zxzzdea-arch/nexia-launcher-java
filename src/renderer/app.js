@@ -148,6 +148,15 @@ function startVT(fn) {
   t.finished.then(() => { if (curVT === t) curVT = null; }, () => { if (curVT === t) curVT = null; });
   return t;
 }
+// ระหว่างเปลี่ยนหน้า Chrome ส่งคลิกไปที่ <html> → กดแล้วไม่ติด: ข้ามแอนิเมชันที่ค้าง แล้วส่งคลิกต่อให้ปุ่มที่อยู่ใต้เมาส์จริง ๆ
+let vtSkipAt = 0;
+document.addEventListener('pointerdown', () => { if (curVT) { try { curVT.skipTransition(); } catch {} curVT = null; vtSkipAt = performance.now(); } }, true);
+document.addEventListener('click', (e) => {
+  if (e.target !== document.documentElement || performance.now() - vtSkipAt > 1500) return;
+  e.stopPropagation(); vtSkipAt = 0;
+  const { clientX: x, clientY: y } = e;
+  requestAnimationFrame(() => { const el = document.elementFromPoint(x, y); if (el && el !== document.documentElement) el.click(); });
+}, true);
 function goNow(view, id) {
   if (view !== 'instance') { $('iArt').innerHTML = ''; nexia.gameLogStop(); nexia.watchContent?.(null).catch(() => {}); S.current = null; }
   VIEWS.forEach((v) => $('v-' + v).classList.toggle('hide', v !== view));
@@ -638,12 +647,12 @@ function renderContent() {
   // ของที่ไม่มีในแอดมินพาแนล: ของเสริมจากคลัง + ไฟล์ที่วางเองใน shaderpacks/resourcepacks
   const xKind = { mod: 'mods/', shader: 'shaderpacks/', resourcepack: 'resourcepacks/' };
   const cust = isC(S.current);
-  const mrFiles = new Set(cust ? (S.extras?.list || []).map((x) => x.file) : []);
+  const mrFiles = new Set(cust ? (S.extras?.list || []).filter((x) => x.version !== 'local').map((x) => x.file) : []);
   const xs = cust ? [] : (S.extras?.list || []).filter((x) => (S.kind === 'all' || xKind[x.kind] === S.kind) && (!q || (x.title + ' ' + x.file).toLowerCase().includes(q)));
   const loose = (S.manifest && !cust ? S.extras?.loose || [] : []).filter((p) => (S.kind === 'all' || p.startsWith(S.kind)) && (!q || p.toLowerCase().includes(q)));
   const extraRows = xs.map((x) => `<div class="trow mods extra ${x.enabled ? '' : 'off'} ${bad.has('extra:' + x.project) ? 'warn' : ''}"><div class="fico">${x.icon ? `<img src="${esc(x.icon)}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:6px">` : '<svg><use href="#i-box"/></svg>'}</div>
       <div style="min-width:0"><div class="fname">${esc(x.title)} <span class="pill no">ไม่มีในแอดมินพาแนล</span>${x.missing ? ' <span class="pill bad">ไฟล์หาย</span>' : ''}${x.enabled ? '' : ' <span class="pill">ปิดอยู่</span>'}</div><div class="fpath">${esc(x.number)} · ${esc(x.file)}</div></div>
-      <span><span class="pill">${x.kind === 'mod' ? 'มอดเสริม' : x.kind === 'shader' ? 'Shader' : 'Resource Pack'}</span></span><span class="fsize">${fmtSize(x.size)}</span>
+      <span><span class="pill">${x.version === 'local' ? 'ไฟล์ของคุณ' : x.kind === 'mod' ? 'มอดเสริม' : x.kind === 'shader' ? 'Shader' : 'Resource Pack'}</span></span><span class="fsize">${fmtSize(x.size)}</span>
       <div class="mctl"><label class="sw" title="${x.enabled ? 'ปิดใช้งาน' : 'เปิดใช้งาน'}"><input type="checkbox" data-xtog="${esc(x.project)}" ${x.enabled ? 'checked' : ''} ${locked && x.kind === 'mod' ? 'disabled' : ''}><i></i></label>
       <button class="btn icon ghost sm del" data-xdel="${esc(x.project)}" title="ลบของเสริม" ${locked && x.kind === 'mod' ? 'disabled' : ''}><svg><use href="#i-trash"/></svg></button></div></div>`).join('')
     + loose.map((p) => `<div class="trow mods extra"><div class="fico"><svg><use href="#i-file"/></svg></div>
@@ -1419,10 +1428,148 @@ nexia.onOpenPack((file) => {
   const name = String(file).split(/[\\/]/).pop();
   toast(`เปิดไฟล์ ${name} — นำเข้าเป็น instance ของคุณ?`, false, { label: 'นำเข้า .nxpack', fn: () => doImport(file) });
 });
+// ---------- เพิ่มไฟล์มอดเอง: กดเลือก หรือลากมาวาง (ทั้ง instance ของฉันและของเซิร์ฟ — ของเซิร์ฟเก็บแยก อยู่ครบหลังแอดมินอัปเดต) ----------
+async function afterAdd(id, r) {
+  const added = r?.added || [], errs = r?.errors || [];
+  if (added.length) toast(added.length === 1 ? `เพิ่ม ${added[0].title} แล้ว` : `เพิ่มแล้ว ${added.length} ไฟล์`);
+  if (errs.length) setTimeout(() => toast(errs.slice(0, 3).join(' · ') + (errs.length > 3 ? ` (+${errs.length - 3})` : ''), true), added.length ? 1800 : 0);
+  if (added.length && S.current === id) {
+    if (S.tab !== 'content') setTab('content');
+    await reloadContent(true);
+    document.querySelectorAll('#contentList .trow.extra').forEach((r) => { if (added.some((a) => r.textContent.includes(a.title))) r.classList.add('justAdded'); });
+  }
+}
 $('cAddFiles').onclick = async () => {
-  try { const n = await nexia.customAddFiles(S.current); if (n) { toast(`เพิ่มแล้ว ${n} ไฟล์`); const m = await nexia.manifest(S.current); S.manifest = m; loadLocal(S.current); renderInfo(find(S.current)); } }
-  catch (e) { toast(clean(e), true); }
+  const id = S.current; if (!id) return;
+  try { await afterAdd(id, await nexia.modsAddFiles(id)); } catch (e) { toast(clean(e), true); }
 };
+(() => {
+  const zone = $('dropZone');
+  let depth = 0;
+  const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
+  const target = () => (S.current && !$('v-instance').classList.contains('hide') && !$('app').classList.contains('hide') ? S.current : null);
+  const show = (on, e) => {
+    zone.classList.toggle('on', on);
+    if (!on) return;
+    const id = target();
+    zone.classList.toggle('no', !id);
+    $('dzTitle').textContent = id ? `วางเพื่อเพิ่มลง ${find(id)?.name || 'instance นี้'}` : 'เปิด instance ที่จะใส่ก่อน';
+    $('dzSub').textContent = id ? (isC(id) ? 'มอด .jar · shader / resource pack .zip' : 'มอด .jar · shader / resource pack .zip — อยู่ครบแม้แอดมินอัปเดต') : 'เข้าไปที่ instance แล้วลากไฟล์มาวางได้เลย';
+    if (e) { zone.style.setProperty('--dx', e.clientX + 'px'); zone.style.setProperty('--dy', e.clientY + 'px'); }
+  };
+  window.addEventListener('dragenter', (e) => { if (!hasFiles(e)) return; e.preventDefault(); depth++; show(true, e); });
+  window.addEventListener('dragover', (e) => { if (!hasFiles(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = target() ? 'copy' : 'none'; zone.style.setProperty('--dx', e.clientX + 'px'); zone.style.setProperty('--dy', e.clientY + 'px'); });
+  window.addEventListener('dragleave', (e) => { if (!hasFiles(e)) return; depth = Math.max(0, depth - 1); if (!depth) show(false); });
+  window.addEventListener('drop', async (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault(); depth = 0; show(false);
+    const id = target();
+    if (!id) return toast('เปิด instance ที่จะใส่มอดก่อน แล้วค่อยลากไฟล์มาวาง', true);
+    const all = [...e.dataTransfer.files];
+    const files = all.filter((f) => /\.(jar|zip)$/i.test(f.name));
+    if (!files.length) return toast(all.some((f) => /\.mrpack$/i.test(f.name)) ? 'มอดแพค (.mrpack) ใช้ปุ่ม "ลงมอดแพค" ในหน้า "ของฉัน"' : 'ใส่ได้เฉพาะไฟล์ .jar หรือ .zip', true);
+    const big = files.find((f) => f.size > 400 * 1048576);
+    if (big) return toast(`${big.name} ใหญ่เกินไป`, true);
+    toast(`กำลังเพิ่ม ${files.length} ไฟล์…`);
+    try {
+      const b64 = (buf) => { const u = new Uint8Array(buf); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
+      const list = [];
+      for (const f of files) list.push({ name: f.name, data: { __b64: b64(await f.arrayBuffer()) } });
+      await afterAdd(id, await nexia.modsAddBytes(id, list));
+    } catch (err) { toast(clean(err), true); }
+  });
+})();
+
+// ---------- ประกาศจากแอดมิน ----------
+const NEWS = { list: [], seen: new Set(), shown: new Set(), timer: null };
+try { NEWS.seen = new Set(JSON.parse(localStorage.getItem('nx_news_seen') || '[]')); } catch {}
+const newsKey = (x) => x.id + ':' + (x.updated || x.created || 0);
+const NEWS_TAG = { info: 'ประกาศ', update: 'อัปเดต', event: 'กิจกรรม', warn: 'สำคัญ' };
+function newsSeen(x) { NEWS.seen.add(newsKey(x)); try { localStorage.setItem('nx_news_seen', JSON.stringify([...NEWS.seen].slice(-120))); } catch {} newsDot(); }
+function newsDot() {
+  const n = NEWS.list.filter((x) => !NEWS.seen.has(newsKey(x))).length;
+  $('newsDot').classList.toggle('hide', !n);
+  $('newsBtn').title = n ? `ประกาศ (ใหม่ ${n})` : 'ประกาศ';
+}
+function newsAgo(t) {
+  const m = Math.floor((Date.now() - t) / 60000);
+  if (m < 1) return 'เมื่อสักครู่'; if (m < 60) return m + ' นาทีที่แล้ว';
+  const h = Math.floor(m / 60); if (h < 24) return h + ' ชั่วโมงที่แล้ว';
+  const d = Math.floor(h / 24); return d < 30 ? d + ' วันที่แล้ว' : new Date(t).toLocaleDateString('th-TH', { dateStyle: 'medium' });
+}
+function newsCard(x, inPanel) {
+  const c = document.createElement('div');
+  c.className = 'nCard'; c.dataset.style = x.style || 'info';
+  if (x.image && /^https:\/\//.test(x.image)) { const im = new Image(); im.className = 'nImg'; im.alt = ''; im.src = x.image; im.onerror = () => im.remove(); c.append(im); }
+  const b = document.createElement('div'); b.className = 'nBody';
+  b.innerHTML = `<div class="nTop"><span class="nTag">${esc(NEWS_TAG[x.style] || 'ประกาศ')}</span><span>${esc(newsAgo(x.updated || x.created))}</span>${x.pinned ? '<span>· ปักหมุด</span>' : ''}</div>`;
+  if (x.title) b.append(Object.assign(document.createElement('div'), { className: 'nTitle', textContent: x.title }));
+  let txt = null;
+  if (x.body) { txt = Object.assign(document.createElement('div'), { className: 'nText', textContent: x.body }); b.append(txt); }
+  const act = document.createElement('div'); act.className = 'nAct';
+  if (x.link && /^https:\/\//.test(x.link)) {
+    const a = document.createElement('a'); a.className = 'nLink'; a.href = x.link; a.target = '_blank'; a.rel = 'noopener';
+    a.innerHTML = '<svg><use href="#i-link"/></svg>'; a.append(document.createTextNode(x.linkText || 'เปิดลิงก์'));
+    act.append(a);
+  }
+  if (!inPanel && txt) { const m = Object.assign(document.createElement('button'), { className: 'nMore', textContent: 'ดูทั้งหมด' }); m.onclick = () => { dismiss(c, x); openNews(true); }; act.append(m); }
+  if (act.children.length) b.append(act);
+  c.append(b);
+  if (!inPanel) {
+    const xb = Object.assign(document.createElement('button'), { className: 'nX', textContent: '✕', title: 'ปิด' });
+    xb.onclick = () => dismiss(c, x); c.append(xb);
+    if (!x.pinned && x.style !== 'warn') { const t = document.createElement('i'); t.className = 'nTime'; t.style.animationDuration = '14s'; t.onanimationend = () => dismiss(c, x); c.append(t); }
+  }
+  return c;
+}
+function dismiss(c, x) {
+  if (c.classList.contains('out')) return;
+  newsSeen(x); c.classList.add('out');
+  const done = () => c.remove(); c.addEventListener('animationend', done, { once: true }); setTimeout(done, 600);
+}
+function popNews() {
+  if ($('app').classList.contains('hide') || $('newsPanel').classList.contains('on')) return;
+  const stack = $('newsStack');
+  const fresh = NEWS.list.filter((x) => x.popup !== false && !NEWS.seen.has(newsKey(x)) && !NEWS.shown.has(newsKey(x)));
+  for (const x of fresh.slice(0, 2 - stack.children.length)) {
+    NEWS.shown.add(newsKey(x));
+    stack.append(newsCard(x, false));
+  }
+  if (fresh.length) { const bt = $('newsBtn'); bt.classList.remove('ring'); void bt.offsetWidth; bt.classList.add('ring'); }
+}
+function renderNewsPanel() {
+  const l = $('newsList'); l.innerHTML = '';
+  if (!NEWS.list.length) { l.innerHTML = '<div class="npEmpty">ยังไม่มีประกาศ</div>'; return; }
+  NEWS.list.forEach((x, i) => { const c = newsCard(x, true); c.style.animationDelay = Math.min(i, 6) * 55 + 'ms'; l.append(c); });
+}
+function openNews(on) {
+  const p = $('newsPanel'); on = on ?? !p.classList.contains('on');
+  p.classList.toggle('on', on); p.setAttribute('aria-hidden', on ? 'false' : 'true');
+  if (on) {
+    renderNewsPanel();
+    $('newsStack').querySelectorAll('.nCard').forEach((c) => c.remove());
+    NEWS.list.forEach(newsSeen);
+    loadNews(true, true);
+  }
+}
+async function loadNews(force, quiet) {
+  try {
+    const r = await nexia.news?.(!!force);
+    if (!r) return;
+    const before = JSON.stringify(NEWS.list.map(newsKey));
+    NEWS.list = Array.isArray(r.news) ? r.news : [];
+    newsDot();
+    if ($('newsPanel').classList.contains('on')) { if (JSON.stringify(NEWS.list.map(newsKey)) !== before) { renderNewsPanel(); } NEWS.list.forEach(newsSeen); }
+    else if (!quiet) popNews();
+  } catch {}
+}
+$('newsBtn').onclick = () => openNews();
+$('newsClose').onclick = () => openNews(false);
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && $('newsPanel').classList.contains('on')) openNews(false); });
+document.addEventListener('pointerdown', (e) => { const p = $('newsPanel'); if (p.classList.contains('on') && !p.contains(e.target) && !e.target.closest('#newsBtn')) openNews(false); });
+setTimeout(() => loadNews(false), 2500);
+setInterval(() => loadNews(false), 3 * 60e3);
+window.addEventListener('focus', () => loadNews(false));
 
 $('sLogout').onclick = async () => { await nexia.logout(); S.data = { instances: [] }; S.current = null; await refreshAccounts(); showLogin(); };
 $('sSave').onclick = async () => {

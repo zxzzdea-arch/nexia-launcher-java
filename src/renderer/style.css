@@ -949,3 +949,74 @@ html[data-layout=dock] .stage .bannerBody{bottom:150px}
 html[data-layout=dock] .stage .instActions{bottom:132px}
 html[data-layout=dock] .stage .scrollCue{bottom:104px}
 html[data-layout=dock] #railInst,html[data-layout=dock] #railCustom{padding:24px 6px 4px;margin-top:-20px}
+
+/* ---- 2.1.2: แก้รูปแบบหน้าจอ ---- */
+/* ระหว่างเปลี่ยนหน้า (View Transition) ภาพนิ่งที่ซ้อนอยู่ไม่กินคลิก — กดต่อได้ทันที */
+::view-transition{pointer-events:none}
+/* แถบบน: แถบเมนูอยู่บนสุดเอง (ลากหน้าต่างได้ตรงที่ว่าง) ไม่ให้แถบชื่อหน้าต่างทับ */
+html[data-layout=top] .titlebar,html[data-layout=top] .titlebar.solid{background:none;box-shadow:none;backdrop-filter:none;pointer-events:none}
+html[data-layout=top] .titlebar .tb{pointer-events:auto}
+html[data-layout=top] .rail{right:0;padding-right:150px;background:color-mix(in srgb,var(--bg) 84%,transparent);backdrop-filter:blur(18px) saturate(1.4);border-bottom:1px solid var(--line)}
+html[data-layout=top] .rail.scrolled{box-shadow:0 8px 24px -12px rgba(0,0,0,.6)}
+/* Dock: แถบชื่อหน้าต่างไม่บังปุ่มด้านบนของหน้า */
+html[data-layout=dock] .titlebar.solid{background:color-mix(in srgb,var(--bg) 70%,transparent);backdrop-filter:blur(14px)}
+
+/* ---------- ลากไฟล์มอดมาวาง ---------- */
+.dropZone{position:fixed;inset:0;z-index:60;display:grid;place-items:center;pointer-events:none;opacity:0;transition:opacity .2s ease;background:radial-gradient(circle at var(--dx,50%) var(--dy,50%),rgba(var(--acc),.10),transparent 60%),rgba(5,5,6,.62);backdrop-filter:blur(6px)}
+.dropZone::before{content:"";position:absolute;inset:14px;border:1.5px dashed rgba(var(--acc),.45);border-radius:22px;transition:inset .35s var(--ease),border-color .2s}
+.dropZone.on{opacity:1}
+.dropZone.on::before{inset:22px}
+.dropZone.no::before{border-color:rgba(255,107,107,.5)}
+.dzCard{display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center;transform:translateY(10px) scale(.96);transition:transform .45s var(--spring)}
+.dropZone.on .dzCard{transform:none}
+.dzIcon{width:64px;height:64px;border-radius:20px;display:grid;place-items:center;background:rgba(var(--acc),.12);border:1px solid rgba(var(--acc),.3);margin-bottom:6px}
+.dzIcon svg{width:28px;height:28px;stroke:rgb(var(--acc));fill:none;stroke-width:2;animation:dzBob 1.4s var(--ease-io) infinite alternate}
+.dropZone.no .dzIcon{background:rgba(255,107,107,.1);border-color:rgba(255,107,107,.35)}.dropZone.no .dzIcon svg{stroke:var(--bad);animation:none}
+.dzCard b{font-size:18px}
+@keyframes dzBob{to{transform:translateY(-5px)}}
+.trow.extra.justAdded{animation:justAdded 1.6s var(--ease)}
+@keyframes justAdded{0%{background:rgba(var(--acc),.16)}100%{background:transparent}}
+
+/* ---------- ประกาศ ---------- */
+.newsBtn{position:relative}
+.newsBtn.ring svg{animation:bellRing 1s var(--ease) 2}
+@keyframes bellRing{0%,100%{transform:rotate(0)}15%{transform:rotate(14deg)}30%{transform:rotate(-12deg)}45%{transform:rotate(8deg)}60%{transform:rotate(-5deg)}75%{transform:rotate(2deg)}}
+.newsStack{position:fixed;top:62px;right:18px;z-index:40;display:flex;flex-direction:column;gap:12px;width:348px;pointer-events:none}
+html[data-layout=top] .newsStack{top:66px}
+.nCard{--c:var(--acc);pointer-events:auto;position:relative;overflow:hidden;border-radius:18px;background:color-mix(in srgb,var(--card2) 86%,transparent);backdrop-filter:blur(22px) saturate(1.5);border:1px solid var(--line2);box-shadow:0 24px 60px -18px rgba(0,0,0,.75),0 0 0 1px rgba(255,255,255,.02) inset;animation:nIn .75s var(--spring) both;transform-origin:top right}
+.nCard.out{animation:nOut .38s var(--ease) forwards}
+@keyframes nIn{from{opacity:0;transform:translateX(40px) scale(.92);filter:blur(6px)}to{opacity:1;transform:none;filter:none}}
+@keyframes nOut{to{opacity:0;transform:translateX(30px) scale(.96);filter:blur(4px)}}
+.nCard::before{content:"";position:absolute;inset:0 0 auto;height:2px;background:linear-gradient(90deg,transparent,rgb(var(--c)),transparent);opacity:.9}
+.nCard[data-style=update]{--c:134,227,176}.nCard[data-style=event]{--c:190,150,255}.nCard[data-style=warn]{--c:242,193,78}
+.nImg{display:block;width:100%;aspect-ratio:16/8;object-fit:cover;background:var(--card);animation:nImg 1.1s var(--ease) both}
+@keyframes nImg{from{clip-path:inset(0 0 100% 0);transform:scale(1.08)}to{clip-path:inset(0);transform:none}}
+.nBody{padding:13px 16px 14px;display:flex;flex-direction:column;gap:6px}
+.nTop{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--mute)}
+.nTag{display:inline-flex;align-items:center;gap:5px;color:rgb(var(--c));font-weight:600}
+.nTag::before{content:"";width:6px;height:6px;border-radius:50%;background:rgb(var(--c));box-shadow:0 0 10px rgb(var(--c))}
+.nTitle{font-size:15px;font-weight:600;line-height:1.35}
+.nText{font-size:13px;color:#c9c9cf;line-height:1.55;white-space:pre-line;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.nAct{display:flex;gap:8px;margin-top:4px;align-items:center}
+.nLink{display:inline-flex;align-items:center;gap:6px;padding:7px 12px;border-radius:10px;font-size:12.5px;font-weight:600;background:rgb(var(--c));color:#000;text-decoration:none;transition:transform .2s var(--spring),filter .2s}
+.nLink:hover{transform:translateY(-1px);filter:brightness(1.08)}.nLink svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:2.2}
+.nMore{background:none;border:0;color:var(--mute);font:inherit;font-size:12.5px;cursor:pointer;padding:7px 4px}.nMore:hover{color:var(--text)}
+.nX{position:absolute;top:8px;right:8px;width:26px;height:26px;border-radius:9px;border:0;cursor:pointer;display:grid;place-items:center;font-size:12px;color:#fff;background:rgba(0,0,0,.45);backdrop-filter:blur(8px);opacity:.75;transition:opacity .15s,transform .2s var(--spring)}
+.nX:hover{opacity:1;transform:rotate(90deg)}
+.nCard:not(:has(.nImg)) .nX{background:none;color:var(--mute)}
+.nTime{position:absolute;left:0;bottom:0;height:2px;background:rgba(var(--c),.55);width:100%;transform-origin:left;animation:nTime linear forwards}
+.nCard:hover .nTime{animation-play-state:paused}
+@keyframes nTime{to{transform:scaleX(0)}}
+.newsPanel{position:fixed;top:52px;right:14px;bottom:44px;width:392px;z-index:45;display:flex;flex-direction:column;border-radius:20px;background:color-mix(in srgb,var(--bg2) 90%,transparent);backdrop-filter:blur(24px) saturate(1.4);border:1px solid var(--line2);box-shadow:0 30px 80px -20px rgba(0,0,0,.8);transform:translateX(24px) scale(.97);opacity:0;pointer-events:none;transition:transform .5s var(--spring),opacity .25s ease}
+html[data-layout=top] .newsPanel{top:62px}
+.newsPanel.on{transform:none;opacity:1;pointer-events:auto}
+.npHead{display:flex;align-items:center;justify-content:space-between;padding:14px 14px 10px 18px;font-size:15px}
+.npList{overflow:auto;padding:0 12px 14px;display:flex;flex-direction:column;gap:12px}
+.npList .nCard{animation:nIn .6s var(--spring) both;box-shadow:none;background:var(--card)}
+.npList .nText{-webkit-line-clamp:unset}
+.npList .nCard.seen::after{content:none}
+.npEmpty{color:var(--mute);text-align:center;padding:40px 10px;font-size:13px}
+html[data-motion=off] .nCard,html[data-motion=off] .nImg,html[data-motion=off] .newsBtn.ring svg,html[data-motion=off] .dzIcon svg{animation:none!important}
+html[data-motion=off] .nTime{display:none}
+html[data-layout=dock] main,html[data-layout=dock] #views,html[data-layout=dock] .view{scroll-padding-bottom:132px}
+html[data-layout=top] main,html[data-layout=top] #views,html[data-layout=top] .view{scroll-padding-top:64px}

@@ -330,6 +330,32 @@ pub async fn extras_install(nx: &Arc<Nx>, id: String, version: String, inst: ext
     Ok(json!(added))
 }
 
+/// ไฟล์ที่ผู้เล่นลากมาวาง / เลือกเอง → ลงเป็นของเสริม (instance เซิร์ฟ: อยู่ครบหลังแอดมินอัปเดต)
+pub fn mods_add(nx: &Arc<Nx>, id: &str, files: Vec<(String, Vec<u8>)>) -> R {
+    let running = nx.is_active(id);
+    let dir = paths::instance_dir(id);
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let mut have: Vec<String> = vec![];
+    if custom::is_custom(id) {
+        for e in std::fs::read_dir(dir.join("mods")).into_iter().flatten().flatten() {
+            let n = e.file_name().to_string_lossy().to_lowercase();
+            if n.ends_with(".jar") || n.ends_with(".jar.disabled") { if let Ok(b) = std::fs::read(e.path()) { have.extend(vault::mod_info(&b).ids); } }
+        }
+    } else {
+        have = state::read(id).files.values().flat_map(|c| c.ids.clone()).collect();
+        have.extend(extras::read_list(&dir).into_iter().flat_map(|x| x.ids));
+    }
+    let (mut added, mut errors) = (vec![], vec![]);
+    for (name, b) in files {
+        if running && name.to_lowercase().ends_with(".jar") { errors.push(format!("{name}: ปิดเกมก่อนแล้วค่อยลงมอด")); continue; }
+        match extras::add_local(&dir, &name, &b, &have) {
+            Ok(x) => { have.extend(x.ids.clone()); nx.log(format!("✓ ลงไฟล์ของคุณ: {} ({})", x.title, x.file), "ok", Some(id)); added.push(json!({ "title": x.title, "kind": x.kind })); }
+            Err(e) => errors.push(e.to_string()),
+        }
+    }
+    Ok(json!({ "added": added, "errors": errors }))
+}
+
 // ---------------- ซ่อมมอด ----------------
 pub async fn repair(nx: &Arc<Nx>, id: String) -> R {
     if custom::is_custom(&id) { return err("instance Custom ไม่ต้องซ่อม — มอดเป็นไฟล์ในเครื่องคุณเอง"); }

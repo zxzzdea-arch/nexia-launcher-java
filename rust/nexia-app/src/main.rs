@@ -219,6 +219,36 @@ async fn dispatch(nx: &Arc<Nx>, ch: &str, args: &[Value]) -> R {
         }
         "custom:mcVersions" => to(custom::mc_versions(b(args, 0)).await.map_err(ce)?),
         "custom:loaderVersions" => to(custom::loader_versions(&s(args, 0), &s(args, 1)).await.map_err(ce)?),
+        // ลากไฟล์มาวาง: [{name, data:{__b64}}] · เลือกไฟล์: เปิดหน้าต่างเลือก
+        // ประกาศจากแอดมิน (ไม่ต้องล็อกอิน) — เก็บไว้ 60 วิ กันถามถี่
+        "news:list" => {
+            static NEWS: std::sync::Mutex<Option<(std::time::Instant, Value)>> = std::sync::Mutex::new(None);
+            if !b(args, 0) { if let Some((t, v)) = NEWS.lock().unwrap().as_ref() { if t.elapsed() < std::time::Duration::from_secs(60) { return Ok(v.clone()); } } }
+            let base = nexia_core::api::base(false).await;
+            let v: Value = async { nexia_core::download::client().get(format!("{base}/api/news")).timeout(std::time::Duration::from_secs(12)).send().await?.error_for_status()?.json::<Value>().await }.await.map_err(|e: reqwest::Error| format!("โหลดประกาศไม่ได้ ({e})"))?;
+            *NEWS.lock().unwrap() = Some((std::time::Instant::now(), v.clone()));
+            Ok(v)
+        }
+        "mods:addBytes" => {
+            let id = id_arg(args, 0)?;
+            let list: Vec<(String, Vec<u8>)> = a(args, 1).as_array().into_iter().flatten().take(50)
+                .filter_map(|f| { let b = bytes(&f["data"]); if b.is_empty() { return None; } Some((f["name"].as_str()?.chars().take(180).collect::<String>(), b)) }).collect();
+            let nx2 = nx.clone();
+            blocking(move || play::mods_add(&nx2, &id, list)).await?
+        }
+        "mods:addFiles" => {
+            let id = id_arg(args, 0)?;
+            let app2 = app.clone();
+            let files = blocking(move || app2.dialog().file().set_title("เพิ่มมอด / shader / resource pack").add_filter("มอด / Shader / Resource pack", &["jar", "zip"]).blocking_pick_files()).await?.unwrap_or_default();
+            let mut list = vec![];
+            for f in files.into_iter().filter_map(|f| f.into_path().ok()).take(50) {
+                let name = f.file_name().map(|x| x.to_string_lossy().to_string()).unwrap_or_default();
+                match std::fs::read(&f) { Ok(b) => list.push((name, b)), Err(e) => return Err(format!("{name}: เปิดไฟล์ไม่ได้ ({e})")) }
+            }
+            if list.is_empty() { return Ok(json!({ "added": [], "errors": [] })); }
+            let nx2 = nx.clone();
+            blocking(move || play::mods_add(&nx2, &id, list)).await?
+        }
         "custom:addFiles" => {
             let id = id_arg(args, 0)?;
             let app2 = app.clone();

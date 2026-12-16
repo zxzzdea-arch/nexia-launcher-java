@@ -229,6 +229,55 @@ pub fn remove(g: &Path, project: &str) -> Result<()> {
     write_list(g, &list.into_iter().filter(|i| i.project != project).collect::<Vec<_>>())
 }
 
+/// ประเภทไฟล์ที่ผู้เล่นลากมาวาง: .jar = มอด · .zip ที่มีโฟลเดอร์ shaders/ = shader · .zip อื่น = resource pack
+pub fn local_kind(name: &str, bytes: &[u8]) -> Option<&'static str> {
+    let l = name.to_lowercase();
+    if l.ends_with(".jar") { return Some("mod"); }
+    if !l.ends_with(".zip") { return None; }
+    let Ok(mut z) = zip::ZipArchive::new(std::io::Cursor::new(bytes)) else { return None };
+    let names: Vec<String> = (0..z.len().min(4000)).filter_map(|i| z.by_index_raw(i).ok().map(|f| f.name().to_lowercase())).collect();
+    if names.iter().any(|n| n.starts_with("shaders/") || n.contains("/shaders/")) { return Some("shader"); }
+    if names.iter().any(|n| n == "pack.mcmeta" || n.ends_with("/pack.mcmeta")) { return Some("resourcepack"); }
+    None
+}
+
+/// ลงไฟล์ของผู้เล่นเอง (ลากมาวาง / เลือกไฟล์) — เก็บเป็นของเสริม จึงอยู่ครบหลังแอดมินอัปเดต instance
+/// `have_ids` = modId ที่มีอยู่แล้ว (มอดของแอดมิน / ตัวที่ลงไว้) กันลงซ้ำ
+pub fn add_local(g: &Path, name: &str, bytes: &[u8], have_ids: &[String]) -> Result<Item> {
+    let name = name.trim().to_string();
+    if !safe_name(&name) { return Err(Error::msg("ชื่อไฟล์ใช้ไม่ได้")); }
+    if bytes.len() < 22 || bytes.len() > 400 * 1048576 { return Err(Error::msg(format!("{name}: ไฟล์เสียหรือใหญ่เกินไป"))); }
+    let Some(kind) = local_kind(&name, bytes) else { return Err(Error::msg(format!("{name}: ใส่ได้เฉพาะมอด (.jar), shader หรือ resource pack (.zip)"))) };
+    let info = if kind == "mod" { vault::mod_info(bytes) } else { Default::default() };
+    if kind == "mod" && info.ids.is_empty() && zip::ZipArchive::new(std::io::Cursor::new(bytes)).is_err() { return Err(Error::msg(format!("{name}: ไม่ใช่ไฟล์มอดที่ถูกต้อง"))); }
+    if let Some(dup) = info.ids.iter().find(|i| i.as_str() != "minecraft" && have_ids.iter().any(|h| h.eq_ignore_ascii_case(i))) {
+        return Err(Error::msg(format!("{name}: มีมอด {dup} อยู่แล้ว ไม่ต้องลงซ้ำ")));
+    }
+    let sha1 = crypto::sha1_hex(bytes);
+    let mut list = read_list(g);
+    if let Some(x) = list.iter().find(|x| x.sha1 == sha1) { return Err(Error::msg(format!("{name}: ลงไว้แล้ว ({})", x.title))); }
+    // ชื่อไฟล์ซ้ำกับของเดิม → ต่อท้ายเลข
+    let dir = |f: &str| file_of(g, &Item { project: String::new(), slug: String::new(), title: String::new(), icon: String::new(), kind: kind.into(), version: String::new(), number: String::new(), file: f.into(), size: 0, sha1: String::new(), enabled: true, added: 0, ids: vec![], missing: None });
+    let (stem, ext) = match name.rfind('.') { Some(i) => (name[..i].to_string(), name[i..].to_string()), None => (name.clone(), String::new()) };
+    let mut file = name.clone();
+    let mut n = 2;
+    while dir(&file).exists() || disabled(&dir(&file)).exists() || list.iter().any(|x| x.kind == kind && x.file.eq_ignore_ascii_case(&file)) { file = format!("{stem} ({n}){ext}"); n += 1; }
+    let dest = dir(&file);
+    if let Some(p) = dest.parent() { std::fs::create_dir_all(p)?; }
+    let tmp = PathBuf::from(format!("{}.part", dest.display()));
+    std::fs::write(&tmp, bytes)?;
+    std::fs::rename(&tmp, &dest)?;
+    let item = Item {
+        project: format!("local-{}", &sha1[..16]), slug: String::new(),
+        title: info.name.clone().filter(|t| !t.trim().is_empty()).unwrap_or_else(|| stem.clone()), icon: String::new(),
+        kind: kind.into(), version: "local".into(), number: "ไฟล์ของคุณ".into(), file, size: bytes.len() as u64, sha1,
+        enabled: true, added: now_ms(), ids: info.ids, missing: None,
+    };
+    list.push(item.clone());
+    write_list(g, &list)?;
+    Ok(item)
+}
+
 /// รายการของเสริม + ไฟล์ shader/resource pack ที่ไม่ได้มาจากแอดมินหรือคลัง
 pub fn state(g: &Path, admin_paths: &[String]) -> (Vec<Item>, Vec<String>) {
     let mut list = read_list(g);
@@ -311,5 +360,35 @@ mod tests {
         assert_eq!(parse_link("sodium"), None);
         assert_eq!(parse_link("https://modrinth.com/user/abc"), None);
         assert!(safe_name("sodium-0.5.jar") && !safe_name("../x.jar") && !safe_name("a:b.jar") && !safe_name(".."));
+    }
+}
+
+#[cfg(test)]
+mod local_tests {
+    use super::*;
+    fn zip_of(files: &[(&str, &str)]) -> Vec<u8> {
+        let mut w = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        for (n, c) in files { w.start_file(*n, zip::write::SimpleFileOptions::default()).unwrap(); std::io::Write::write_all(&mut w, c.as_bytes()).unwrap(); }
+        w.finish().unwrap().into_inner()
+    }
+    #[test]
+    fn add_local_keeps_in_extras() {
+        let g = std::env::temp_dir().join(format!("nx-local-{}", rand::random::<u32>()));
+        std::fs::create_dir_all(&g).unwrap();
+        let jar = zip_of(&[("META-INF/mods.toml", "[[mods]]\nmodId=\"coolmod\"\ndisplayName=\"Cool Mod\"\n")]);
+        let x = add_local(&g, "cool-1.0.jar", &jar, &[]).unwrap();
+        assert_eq!(x.kind, "mod");
+        assert!(g.join(".nexia-extras/mods/cool-1.0.jar").exists());
+        assert!(add_local(&g, "cool-1.0.jar", &jar, &[]).is_err(), "same file twice");
+        assert!(add_local(&g, "other.jar", &zip_of(&[("META-INF/mods.toml", "[[mods]]\nmodId=\"sv\"\n")]), &["sv".into()]).is_err(), "dup id with admin");
+        let sh = add_local(&g, "BSL.zip", &zip_of(&[("shaders/final.fsh", "x")]), &[]).unwrap();
+        assert_eq!(sh.kind, "shader"); assert!(g.join("shaderpacks/BSL.zip").exists());
+        let rp = add_local(&g, "pack.zip", &zip_of(&[("pack.mcmeta", "{}")]), &[]).unwrap();
+        assert_eq!(rp.kind, "resourcepack");
+        assert!(add_local(&g, "junk.zip", &zip_of(&[("a.txt", "x")]), &[]).is_err());
+        assert_eq!(read_list(&g).len(), 3);
+        remove(&g, &x.project).unwrap();
+        assert!(!g.join(".nexia-extras/mods/cool-1.0.jar").exists());
+        let _ = std::fs::remove_dir_all(&g);
     }
 }

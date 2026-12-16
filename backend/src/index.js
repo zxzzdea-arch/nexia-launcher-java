@@ -350,6 +350,7 @@ async function route(req, env) {
         if (parts[1] === 'latest' && req.method === 'GET') return await latestInfo(env);
         if (parts[1] === 'admin') return await admin(req, env, url, parts.slice(2));
         if (parts[1] === 'site') return await siteApi(req, env, url, parts.slice(2));
+        if (parts[1] === 'news' && req.method === 'GET') return await newsPublic(env);
         return await playerApi(req, env, url, parts.slice(1));
       } catch (e) {
         console.error('api error', e && e.stack || e);
@@ -360,6 +361,36 @@ async function route(req, env) {
     // หน้าเว็บ เสิร์ฟจาก R2 (download page ที่ /, admin ที่ /admin)
     if (req.method === 'GET' || req.method === 'HEAD') return serveWeb(req, env, parts);
     return err('method not allowed', 405);
+}
+
+// ---------------- ประกาศ ----------------
+// เก็บเป็น JSON แถวเดียวใน nx_kv · launcher ถามทุก ๆ ไม่กี่นาที (อ่าน D1 แค่ 1 แถว)
+const NEWS_STYLES = ['info', 'update', 'event', 'warn'];
+async function newsRead(env) {
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS nx_kv (k TEXT PRIMARY KEY, v TEXT NOT NULL)').run();
+  const r = await env.DB.prepare("SELECT v FROM nx_kv WHERE k = 'news'").first();
+  try { const l = JSON.parse(r?.v || '[]'); return Array.isArray(l) ? l : []; } catch { return []; }
+}
+async function newsWrite(env, list) {
+  await env.DB.prepare("INSERT INTO nx_kv (k, v) VALUES ('news', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").bind(JSON.stringify(list)).run();
+}
+function newsClean(b) {
+  const str = (v, n) => String(v ?? '').trim().slice(0, n);
+  const link = str(b.link, 500), image = str(b.image, 500);
+  return {
+    title: str(b.title, 120), body: str(b.body, 2000),
+    link: /^https:\/\//i.test(link) ? link : '', linkText: str(b.linkText, 40),
+    image: /^https:\/\//i.test(image) ? image : '',
+    style: NEWS_STYLES.includes(b.style) ? b.style : 'info',
+    pinned: !!b.pinned, popup: b.popup !== false, hidden: !!b.hidden,
+    until: Number(b.until) > 0 ? Math.floor(Number(b.until)) : 0,
+  };
+}
+async function newsPublic(env) {
+  const now = Date.now();
+  const list = (await newsRead(env)).filter((x) => !x.hidden && (!x.until || x.until > now))
+    .sort((a, b) => (b.pinned - a.pinned) || (b.created - a.created)).slice(0, 20);
+  return new Response(JSON.stringify({ news: list, now }), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...CORS } });
 }
 
 // ---------------- ผู้เล่น ----------------
@@ -448,6 +479,38 @@ async function admin(req, env, url, p) {
   if (!ok) return err('รหัสแอดมินไม่ถูกต้อง', 401);
   const m = req.method;
   const now = Date.now();
+
+  // ---- ประกาศ (แสดงใน launcher) ----
+  if (p[0] === 'news') {
+    const list = await newsRead(env);
+    if (m === 'GET' && !p[1]) return json(list);
+    if (m === 'POST' && p[1] === 'image') {
+      const type = (req.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase();
+      const ext = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif' }[type];
+      if (!ext) return err('รองรับเฉพาะรูป png / jpg / webp / gif');
+      const chk = await readChecked(req, type, 8 * 1048576);
+      if (chk.error) return err(chk.error);
+      const name = now.toString(36) + crypto.randomUUID().replace(/-/g, '').slice(0, 10) + '.' + ext;
+      await env.FILES.put(SITE_PREFIX + name, chk.buf, { httpMetadata: { contentType: type } });
+      return json({ url: url.origin + '/files/' + name });
+    }
+    if (m === 'POST' && !p[1]) {
+      const it = newsClean(await req.json().catch(() => ({})));
+      if (!it.title && !it.body && !it.image) return err('ใส่หัวข้อ ข้อความ หรือรูปอย่างน้อย 1 อย่าง');
+      it.id = now.toString(36) + crypto.randomUUID().slice(0, 6); it.created = now; it.updated = now;
+      await newsWrite(env, [it, ...list].slice(0, 40));
+      return json(it);
+    }
+    const i = list.findIndex((x) => x.id === p[1]);
+    if (p[1] && i < 0) return err('ไม่พบประกาศนี้', 404);
+    if (m === 'PUT' && p[1]) {
+      const it = { ...newsClean(await req.json().catch(() => ({}))), id: list[i].id, created: list[i].created, updated: now };
+      list[i] = it; await newsWrite(env, list);
+      return json(it);
+    }
+    if (m === 'DELETE' && p[1]) { list.splice(i, 1); await newsWrite(env, list); return json({ ok: true }); }
+    return err('method not allowed', 405);
+  }
 
   // POST /api/admin/leak-check  (body = ไฟล์ jar ที่หลุด) → บอกว่าเป็นของผู้เล่นคนไหน
   if (p[0] === 'leak-check' && m === 'POST') {

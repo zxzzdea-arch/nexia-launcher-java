@@ -125,7 +125,30 @@ function iconEl(inst, cls = 'instIcon') {
 // ---------- navigation ----------
 const VIEWS = ['home', 'library', 'custom', 'instance', 'logs', 'version', 'settings'];
 const CRUMB = { home: 'หน้าหลัก', library: 'Instance เซิร์ฟเวอร์', custom: 'Instance ของฉัน', logs: 'Log', version: 'Launcher Version', settings: 'ตั้งค่า' };
+// เปลี่ยนหน้า: แอนิเมชัน "เต็มที่" ใช้ View Transitions — หน้าใหม่เลื่อนเข้ามาตามทิศของเมนูที่กด (ลึกลงไป = ไปข้างหน้า)
+let curView = 'home';
+const RANK = { home: 0, library: 1, custom: 2, logs: 4, version: 5, settings: 6 };
+const rankOf = (v, id) => (v === 'instance' ? (isC(id) ? 2.5 : 1.5) : RANK[v] ?? 0);
 function go(view, id) {
+  const from = curView, fromId = S.current, de = document.documentElement;
+  curView = view;
+  const vt = de.dataset.motion === 'full' && typeof document.startViewTransition === 'function' && (from !== view || fromId !== id) && !$('app').classList.contains('hide') && document.visibilityState === 'visible';
+  if (!vt) return goNow(view, id);
+  de.dataset.dir = rankOf(view, id) >= rankOf(from, fromId) ? 'fwd' : 'back';
+  startVT(() => goNow(view, id));
+}
+// เริ่ม View Transition แบบปลอดภัย: กดรัว ๆ = ข้ามอันเก่าไปเลย, ไม่มี error ค้าง
+let curVT = null;
+function startVT(fn) {
+  try { if (curVT) curVT.skipTransition(); } catch {}
+  let t;
+  try { t = document.startViewTransition(fn); } catch { fn(); return null; }
+  curVT = t;
+  for (const k of ['ready', 'finished', 'updateCallbackDone']) t[k] && t[k].catch(() => {});
+  t.finished.then(() => { if (curVT === t) curVT = null; }, () => { if (curVT === t) curVT = null; });
+  return t;
+}
+function goNow(view, id) {
   if (view !== 'instance') { $('iArt').innerHTML = ''; nexia.gameLogStop(); nexia.watchContent?.(null).catch(() => {}); S.current = null; }
   VIEWS.forEach((v) => $('v-' + v).classList.toggle('hide', v !== view));
   $('views').classList.toggle('onStage', view === 'instance');
@@ -251,10 +274,12 @@ nexia.onMediaReady?.(async () => {
 });
 nexia.onRefreshKey?.(() => { if (!$('app').classList.contains('hide')) doRefresh(); });
 // เส้นบอกตำแหน่งที่เลื่อนตาม
+// ตำแหน่ง/ขนาดของปุ่มที่เลือก → CSS ของแต่ละรูปแบบหน้าจอเลือกเองว่าจะวาดเป็นเส้นข้าง / แคปซูล / เส้นใต้
 function moveRailInk() {
   const on = document.querySelector('.railBtn.on'), ink = $('railInk');
-  if (!on) { ink.style.opacity = 0; return; }
-  ink.style.opacity = 1; ink.style.transform = `translateY(${on.offsetTop + 12}px)`;
+  if (!on || !on.offsetWidth) { ink.style.opacity = 0; return; }
+  ink.style.opacity = 1;
+  for (const [k, v] of [['--x', on.offsetLeft], ['--y', on.offsetTop], ['--w', on.offsetWidth], ['--h', on.offsetHeight]]) ink.style.setProperty(k, v + 'px');
 }
 function moveTabInk() {
   const on = document.querySelector('.tab.on'), ink = $('tabInk');
@@ -1130,11 +1155,16 @@ function renderLook() {
   $('sAccent').innerHTML = ACCENTS.map((c) => `<button class="sw-c ${c === acc ? 'on' : ''}" data-c="${c}" style="background:${c}" title="${c}"></button>`).join('')
     + `<label class="sw-c custom ${custom ? 'on' : ''}" title="เลือกสีเอง" ${custom ? `style="background:${esc(acc)}"` : ''}><input type="color" id="sAccentPick" value="${esc(acc)}"></label>`;
   $('sTone').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.t === tone));
+  const lay = document.documentElement.dataset.layout, mo = document.documentElement.dataset.motion;
+  $('sLayout').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.lay === lay));
+  $('sMotion').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.m === mo));
+  $('sMotionHint').textContent = { full: 'เปลี่ยนหน้าแบบเลื่อนตามทิศ, แสงตามเมาส์บนการ์ด, Dock ขยายไอคอน', calm: 'เฟดสั้น ๆ ไม่มีการเลื่อน/เบลอ — เบาเครื่อง', off: 'ไม่มีแอนิเมชันเลย' }[mo] + ((st.motion || 'auto') === 'auto' ? ' · ตอนนี้ตั้งตาม Windows' : '');
 }
 async function saveLook(patch) {
   Object.assign(S.settings, patch);
-  try { if (patch.accent) localStorage.setItem('nx_accent', patch.accent); if (patch.tone) localStorage.setItem('nx_tone', patch.tone); if (patch.lang) localStorage.setItem('nx_lang', patch.lang); } catch {}
+  try { for (const k of ['accent', 'tone', 'lang', 'layout', 'motion']) if (patch[k]) localStorage.setItem('nx_' + k, patch[k]); } catch {}
   applyTheme(S.settings.accent, S.settings.tone);
+  if (patch.layout || patch.motion) changeLook(S.settings.layout, S.settings.motion);
   renderLook();
   await nexia.setSettings(patch);
 }
@@ -1142,6 +1172,8 @@ $('sAccent').addEventListener('click', (e) => { const b = e.target.closest('[dat
 $('sAccent').addEventListener('input', (e) => { if (e.target.id === 'sAccentPick') applyTheme(e.target.value, S.settings.tone); });
 $('sAccent').addEventListener('change', (e) => { if (e.target.id === 'sAccentPick') saveLook({ accent: e.target.value.toLowerCase() }); });
 $('sTone').onclick = (e) => { const b = e.target.closest('[data-t]'); if (b) saveLook({ tone: b.dataset.t }); };
+$('sLayout').onclick = (e) => { const b = e.target.closest('[data-lay]'); if (b && b.dataset.lay !== document.documentElement.dataset.layout) saveLook({ layout: b.dataset.lay }); };
+$('sMotion').onclick = (e) => { const b = e.target.closest('[data-m]'); if (b) saveLook({ motion: b.dataset.m }); };
 $('sLang').onclick = async (e) => {
   const b = e.target.closest('[data-l]'); if (!b || b.dataset.l === (S.settings.lang || 'th')) return;
   await saveLook({ lang: b.dataset.l });
@@ -1578,10 +1610,11 @@ async function hideSplash() {
     [S.sys, S.settings, S.launcherLog, S.playing] = await Promise.all([nexia.system(), nexia.getSettings(), nexia.launcherLog(), nexia.gameRunning()]);
     if (!Array.isArray(S.launcherLog)) S.launcherLog = [];
     try {
-      const want = { nx_accent: S.settings.accent || '#ffffff', nx_tone: S.settings.tone || 'dark', nx_lang: S.settings.lang || 'th' };
+      const want = { nx_accent: S.settings.accent || '#ffffff', nx_tone: S.settings.tone || 'dark', nx_lang: S.settings.lang || 'th', nx_layout: S.settings.layout || 'rail', nx_motion: S.settings.motion || 'auto' };
       let langChanged = false;
       for (const [k, v] of Object.entries(want)) if (localStorage.getItem(k) !== v) { if (k === 'nx_lang') langChanged = true; localStorage.setItem(k, v); }
       applyTheme(want.nx_accent, want.nx_tone);
+      applyLook(want.nx_layout, want.nx_motion); requestAnimationFrame(moveRailInk);
       if (langChanged && (want.nx_lang === 'en') !== (window.NX_LANG === 'en')) return location.reload();
     } catch {}
     $('sbVer').textContent = S.sys?.version ? 'v' + S.sys.version : ''; $('sbRam').textContent = S.sys?.totalRam ? 'RAM ' + fmtRam(S.sys.totalRam) : '';
@@ -1589,4 +1622,51 @@ async function hideSplash() {
     await load();
   } catch (e) { toast(clean(e), true); }
   await hideSplash();
+})();
+
+// ---------- รูปแบบหน้าจอ / แสงตามเมาส์ / Dock ขยายไอคอน ----------
+if (typeof document.startViewTransition === 'function') document.documentElement.classList.add('vt');
+function changeLook(layout, motion) {
+  const de = document.documentElement;
+  const apply = () => {
+    applyLook(layout, motion);
+    document.querySelectorAll('.rail [style*="--mag"]').forEach((el) => el.style.removeProperty('--mag'));
+    moveRailInk(); moveTabInk();
+    if (S.settings && $('sLayout')) renderLook();
+  };
+  // เปลี่ยนรูปแบบ: เมนูค่อย ๆ ย้ายไปตำแหน่งใหม่ (แถบข้าง ↔ Dock ↔ แถบบน)
+  if (de.dataset.motion === 'full' && motionOf(motion) === 'full' && typeof document.startViewTransition === 'function') {
+    de.dataset.dir = 'morph';
+    const t = startVT(apply);
+    if (t) { t.finished.catch(() => {}).finally(() => { delete de.dataset.dir; moveRailInk(); }); return; }
+  }
+  apply(); requestAnimationFrame(moveRailInk);
+}
+(() => {
+  const de = document.documentElement, rail = document.querySelector('.rail');
+  const SPOT = '.icard, .accItem, .gAcc, .noAccess, .libItem';
+  let raf = 0, last = null;
+  document.addEventListener('pointermove', (e) => {
+    last = e; if (raf) return;
+    raf = requestAnimationFrame(() => {
+      raf = 0;
+      if (de.dataset.motion !== 'full' || !last) return;
+      const c = last.target.closest && last.target.closest(SPOT);
+      if (c) { const r = c.getBoundingClientRect(); c.style.setProperty('--mx', (last.clientX - r.left).toFixed(0) + 'px'); c.style.setProperty('--my', (last.clientY - r.top).toFixed(0) + 'px'); }
+      if (de.dataset.layout === 'dock') magnify(last);
+    });
+  }, { passive: true });
+  // Dock: ไอคอนที่ใกล้เมาส์ขยายขึ้น (เฉพาะไอคอนข้างใน ปุ่มไม่เปลี่ยนขนาด → ไม่ดันตำแหน่งกัน)
+  function magnify(ev) {
+    const rr = rail.getBoundingClientRect();
+    const near = ev.clientY > rr.top - 30 && ev.clientY < rr.bottom + 8 && ev.clientX > rr.left - 30 && ev.clientX < rr.right + 30;
+    rail.querySelectorAll('.railBtn, .railInst, #railHead').forEach((el) => {
+      let k = 1;
+      if (near) { const b = el.getBoundingClientRect(); const d = Math.abs(ev.clientX - (b.left + b.width / 2)); k = 1 + 0.34 * Math.max(0, 1 - d / 130) ** 2; }
+      if (k === 1) el.style.removeProperty('--mag'); else el.style.setProperty('--mag', k.toFixed(3));
+    });
+  }
+  rail.addEventListener('pointerleave', () => rail.querySelectorAll('[style*="--mag"]').forEach((el) => el.style.removeProperty('--mag')));
+  // Windows เปลี่ยนการตั้งค่าลดการเคลื่อนไหว → ตามทันที (ถ้าเลือก "อัตโนมัติ")
+  try { matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', () => { if (((S.settings && S.settings.motion) || 'auto') === 'auto') { applyLook(de.dataset.layout, 'auto'); if (S.settings) renderLook(); } }); } catch {}
 })();

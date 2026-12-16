@@ -440,7 +440,7 @@ body:not(.ready) #gate,body:not(.ready) #app{opacity:0}
 body.ready #app:not(.hide){animation:appIn .8s var(--ease) both}
 @keyframes appIn{from{opacity:0;transform:scale(.985)}to{opacity:1;transform:none}}
 
-@media (prefers-reduced-motion: reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+/* ลดการเคลื่อนไหวตาม Windows: ดู html[data-motion] (ค่า auto ใน boot.js) */
 
 /* ---------- v1.4: Java / clear ---------- */
 .jsel{width:100%;appearance:none;background:var(--bg2) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%238d8d95' stroke-width='2'%3E%3Cpath d='m2 4 4 4 4-4'/%3E%3C/svg%3E") no-repeat right 14px center;border:1px solid var(--line2);color:var(--text);border-radius:11px;padding:11px 40px 11px 14px;font:inherit;font-size:13.5px;cursor:pointer;transition:border-color .2s}
@@ -782,11 +782,9 @@ html[data-tone="warm"]{--bg:#0f0c0a;--bg2:#141009;--card:#19140f;--card2:#201a14
   .stage .bannerBody{left:40px;right:40px;bottom:200px}
   .stage .instActions{right:40px;max-width:none}
 }
-@media (prefers-reduced-motion:reduce){
-  .stage.enter *{animation:none!important}
-  .stage .bannerArt{transform:none}
-  .playWord .pw i{transition:none}
-}
+html:is([data-motion=calm],[data-motion=off]) .stage.enter *{animation:none!important}
+html:is([data-motion=calm],[data-motion=off]) .stage .bannerArt{transform:none}
+html:is([data-motion=calm],[data-motion=off]) .playWord .pw i{transition:none}
 
 /* วิดีโอแบนเนอร์ */
 .artVid{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;opacity:0;transition:opacity .5s ease}
@@ -812,3 +810,142 @@ img,video,svg,a{-webkit-user-drag:none}
 .stageProg .progress{width:100%!important;margin:0}
 .stageProg .progress .pText{display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
 @media (max-height:680px){.stageProg{top:96px}.stage .bannerBody{bottom:46px}.stage .instActions{bottom:34px}}
+
+/* =====================================================================
+   v2.2 — รูปแบบหน้าจอ (แถบข้าง / Dock ลอย / แถบบน) + ระดับแอนิเมชัน
+   html[data-layout] = rail | dock | top · html[data-motion] = full | calm | off
+   ===================================================================== */
+:root{--ease:cubic-bezier(.16,1,.3,1);--ease-io:cubic-bezier(.65,0,.35,1);--spring:cubic-bezier(.34,1.56,.64,1);--acc:var(--accent-rgb,255,255,255)}
+
+/* ---------- ตัวเลือกในหน้าตั้งค่า ---------- */
+.layRow{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:6px}
+.layRow button{display:flex;flex-direction:column;gap:8px;align-items:stretch;padding:10px;border-radius:12px;border:1px solid var(--line2);background:var(--bg2);color:var(--mute);cursor:pointer;font:inherit;font-size:12.5px;transition:border-color .2s,color .2s,transform .25s var(--spring)}
+.layRow button:hover{color:var(--text);border-color:#45454c}
+.layRow button:active{transform:scale(.97)}
+.layRow button.on{color:var(--text);border-color:var(--white);box-shadow:0 0 0 1px var(--white) inset}
+.lp{position:relative;display:block;height:58px;border-radius:7px;background:var(--bg);border:1px solid var(--line);overflow:hidden}
+.lp s{display:block;position:absolute;height:7px;border-radius:3px;background:var(--line2);left:30%;right:12%}
+.lp s:nth-of-type(1){top:14px}.lp s:nth-of-type(2){top:27px;right:30%}
+.lp b{position:absolute;background:var(--white);opacity:.9;border-radius:3px}
+.lpRail{left:0;top:0;bottom:0;width:13%;border-radius:0!important;opacity:.55!important}
+.lpDock{left:28%;right:28%;bottom:6px;height:9px;border-radius:5px!important}
+.lpTop{left:0;right:0;top:0;height:9px;border-radius:0!important;opacity:.55!important}
+[data-lay=dock] .lp s,[data-lay=top] .lp s{left:12%}
+[data-lay=top] .lp s:nth-of-type(1){top:20px}[data-lay=top] .lp s:nth-of-type(2){top:33px}
+.railBtn svg,.railInst,.rail .head{transition:transform .22s var(--ease)}
+
+/* ---------- เส้น/แคปซูลบอกเมนูที่เลือก (ตำแหน่งจาก JS: --x --y --w --h) ---------- */
+.railInk{transform:translateY(calc(var(--y,0px) + 12px));transition:transform .5s var(--ease),width .5s var(--ease),height .5s var(--ease),opacity .25s}
+
+/* =================== Dock ลอย =================== */
+html[data-layout=dock] .rail{position:fixed;z-index:26;left:50%;bottom:44px;transform:translateX(-50%);width:auto;max-width:calc(100vw - 40px);height:62px;
+  flex-direction:row;align-items:center;gap:4px;padding:8px 10px;border:1px solid var(--line2);border-radius:20px;
+  background:color-mix(in srgb,var(--bg2) 72%,transparent);backdrop-filter:blur(22px) saturate(1.5);-webkit-app-region:no-drag;
+  box-shadow:0 24px 60px -18px rgba(0,0,0,.85),0 0 0 1px rgba(255,255,255,.03) inset;view-transition-name:nxnav}
+html[data-layout=dock] .rail .logo,html[data-layout=dock] .rail .grow{display:none}
+html[data-layout=dock] .railSep{width:1px;height:28px;margin:0 6px;flex:none}
+html[data-layout=dock] #railInst,html[data-layout=dock] #railCustom{flex-direction:row;max-height:none;max-width:34vw;overflow-x:auto;overflow-y:visible;padding:4px 2px;gap:6px;scrollbar-width:none}
+html[data-layout=dock] #railInst::-webkit-scrollbar,html[data-layout=dock] #railCustom::-webkit-scrollbar{display:none}
+html[data-layout=dock] .rail .head{margin:0 0 0 6px;width:36px;height:36px}
+html[data-layout=dock] .railBtn{flex:none}
+html[data-layout=dock] .railInk{left:0;top:0;width:var(--w,44px);height:var(--h,44px);border-radius:12px;transform:translate(var(--x,0px),var(--y,0px));
+  background:rgba(var(--acc),.13);box-shadow:0 0 0 1px rgba(var(--acc),.32) inset,0 0 18px rgba(var(--acc),.18);transition:transform .55s var(--spring),width .4s var(--ease),opacity .25s}
+html[data-layout=dock] .railBtn.on{background:none}
+html[data-layout=dock] .railBtn svg{transform:scale(var(--mag,1)) translateY(calc((var(--mag,1) - 1) * -14px));transform-origin:50% 100%}
+html[data-layout=dock] .railInst,html[data-layout=dock] .rail .head{transform:scale(var(--mag,1)) translateY(calc((var(--mag,1) - 1) * -12px));transform-origin:50% 100%}
+html[data-layout=dock] main{padding-bottom:124px}
+html[data-layout=dock] .titlebar.solid{background:var(--bg)}
+html[data-layout=dock] .drag{padding-left:18px}
+html[data-layout=dock] .toast{bottom:122px}
+html[data-layout=dock] .stage{height:calc(100vh - 30px)}
+
+/* =================== แถบบน =================== */
+html[data-layout=top] .titlebar{height:52px}
+html[data-layout=top] .crumb{display:none}
+html[data-layout=top] .rail{position:fixed;z-index:25;top:0;left:0;right:138px;height:52px;width:auto;flex-direction:row;align-items:center;gap:2px;padding:0 10px 0 14px;
+  background:none;border:0;view-transition-name:nxnav}
+html[data-layout=top] .rail .logo{width:30px;height:30px;margin:0 12px 0 0}
+html[data-layout=top] .railSep{width:1px;height:22px;margin:0 8px;flex:none}
+html[data-layout=top] .railBtn{width:auto;height:34px;padding:0 12px;gap:8px;display:flex;align-items:center;border-radius:10px;font-size:12.5px;font-weight:500;flex:none}
+html[data-layout=top] .railBtn::after{content:attr(data-label);white-space:nowrap}
+html[data-layout=top] .railBtn svg{width:16px;height:16px}
+html[data-layout=top] .railBtn.on{background:none;color:var(--text)}
+html[data-layout=top] .railBtn:hover{background:var(--card2)}
+html[data-layout=top] #railInst,html[data-layout=top] #railCustom{flex-direction:row;max-height:none;max-width:22vw;overflow-x:auto;padding:2px;gap:6px;scrollbar-width:none}
+html[data-layout=top] .railInst{width:30px!important;height:30px!important;border-radius:8px!important;font-size:12px!important}
+html[data-layout=top] .rail .head{margin:0 0 0 8px;width:30px;height:30px;border-radius:8px}
+html[data-layout=top] .railDot{top:6px;right:6px}
+html[data-layout=top] .railInk{left:0;top:0;height:2px;border-radius:2px;width:calc(var(--w,40px) - 20px);transform:translate(calc(var(--x,0px) + 10px),calc(var(--y,0px) + var(--h,34px) + 5px))}
+html[data-layout=top] main{padding-top:84px}
+html[data-layout=top] #views.onStage{padding-top:0}
+html[data-layout=top] .stage .back{top:68px}
+html[data-layout=top] .titlebar.solid{background:color-mix(in srgb,var(--bg) 82%,transparent);backdrop-filter:blur(18px);box-shadow:0 1px 0 var(--line)}
+html[data-layout=top] .drag{padding-left:0}
+@media (max-width:1120px){html[data-layout=top] .railBtn::after{display:none}html[data-layout=top] .railBtn{padding:0 10px}}
+
+/* ---------- แสงตามเมาส์บนการ์ด (เต็มที่) ---------- */
+.icard,.accItem,.gAcc,.noAccess,.libItem{position:relative}
+html[data-motion=full] :is(.icard,.accItem,.gAcc,.noAccess,.libItem)::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:3;opacity:0;transition:opacity .35s var(--ease);
+  background:radial-gradient(320px circle at var(--mx,50%) var(--my,50%),rgba(var(--acc),.10),transparent 62%)}
+html[data-motion=full] :is(.icard,.accItem,.gAcc,.noAccess,.libItem)::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:3;opacity:0;transition:opacity .35s var(--ease);padding:1px;
+  background:radial-gradient(220px circle at var(--mx,50%) var(--my,50%),rgba(var(--acc),.55),transparent 65%);
+  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude}
+html[data-motion=full] :is(.icard,.accItem,.gAcc,.noAccess,.libItem):hover::before,html[data-motion=full] :is(.icard,.accItem,.gAcc,.noAccess,.libItem):hover::after{opacity:1}
+
+/* ---------- เปลี่ยนหน้า (View Transitions, เต็มที่) ---------- */
+#views{view-transition-name:nxview}
+html.vt[data-motion=full] .view,html.vt[data-motion=full] .tabBody{animation-name:none}
+::view-transition-old(root),::view-transition-new(root){animation:none}
+::view-transition-group(nxview){animation-duration:.55s;animation-timing-function:var(--ease)}
+::view-transition-old(nxview){animation:.26s var(--ease-io) both vtOut}
+::view-transition-new(nxview){animation:.55s var(--ease) both vtIn}
+html[data-dir=back]::view-transition-old(nxview){animation-name:vtOutB}
+html[data-dir=back]::view-transition-new(nxview){animation-name:vtInB}
+/* แถบข้าง = เลื่อนขึ้น/ลง · Dock / แถบบน = เลื่อนซ้าย/ขวา */
+@keyframes vtIn{from{opacity:0;transform:translateY(28px) scale(.985)}}
+@keyframes vtOut{to{opacity:0;transform:translateY(-14px) scale(.99)}}
+@keyframes vtInB{from{opacity:0;transform:translateY(-28px) scale(.985)}}
+@keyframes vtOutB{to{opacity:0;transform:translateY(14px) scale(.99)}}
+html:is([data-layout=dock],[data-layout=top])::view-transition-new(nxview){animation-name:vtInX}
+html:is([data-layout=dock],[data-layout=top])::view-transition-old(nxview){animation-name:vtOutX}
+html:is([data-layout=dock],[data-layout=top])[data-dir=back]::view-transition-new(nxview){animation-name:vtInXB}
+html:is([data-layout=dock],[data-layout=top])[data-dir=back]::view-transition-old(nxview){animation-name:vtOutXB}
+@keyframes vtInX{from{opacity:0;transform:translateX(44px) scale(.985)}}
+@keyframes vtOutX{to{opacity:0;transform:translateX(-22px) scale(.99)}}
+@keyframes vtInXB{from{opacity:0;transform:translateX(-44px) scale(.985)}}
+@keyframes vtOutXB{to{opacity:0;transform:translateX(22px) scale(.99)}}
+/* เปลี่ยนรูปแบบหน้าจอ: เมนูค่อย ๆ ย้ายที่ + เนื้อหาเฟด */
+html[data-dir=morph]::view-transition-group(nxnav),html[data-dir=morph]::view-transition-group(nxview){animation-duration:.7s;animation-timing-function:var(--ease)}
+html[data-dir=morph]::view-transition-old(nxview){animation:.3s ease both vtFade}
+html[data-dir=morph]::view-transition-new(nxview){animation:.5s .12s var(--ease) both vtIn}
+html[data-dir=morph]::view-transition-old(nxnav){animation:.35s ease both vtFade}
+html[data-dir=morph]::view-transition-new(nxnav){animation:.5s .1s ease both vtFadeIn}
+@keyframes vtFade{to{opacity:0}}
+@keyframes vtFadeIn{from{opacity:0}}
+html[data-dir=morph] .rail{view-transition-name:nxnav}
+.rail{view-transition-name:nxnav}
+
+/* ---------- เรียบ: เฟดสั้น ๆ อย่างเดียว ไม่เลื่อน/ไม่เบลอ/ไม่ขยับพื้นหลัง ---------- */
+html[data-motion=calm] .view,html[data-motion=calm] .tabBody{animation:fadeOnly .18s ease both}
+html[data-motion=calm] .stagger > *,html[data-motion=calm] .hero.stagger,html[data-motion=calm] #hero.stagger{animation:fadeOnly .2s ease both;animation-delay:0s}
+html[data-motion=calm] .hero .art,html[data-motion=calm] .spGrid,html[data-motion=calm] .spLogo,html[data-motion=calm] .spGlow{animation:none}
+html[data-motion=calm] :is(.icard,.btn,.railBtn,.railInst,.layRow button):is(:hover,:active){transform:none}
+html[data-motion=calm] .icard:hover .cover > *{transform:none}
+html[data-motion=calm] .railInk{transition:transform .2s ease,width .2s ease,opacity .2s}
+html[data-motion=calm] #splash.out{transform:none;filter:none}
+html[data-motion=calm] :is(.stArt,.stUp,.stLetter,.stGear,[class*=st]){animation-duration:.2s}
+@keyframes fadeOnly{from{opacity:0}}
+
+/* ---------- ปิด: ไม่มีแอนิเมชันเลย (ยกเว้นวงหมุนบอกว่ากำลังทำงาน) ---------- */
+html[data-motion=off] *,html[data-motion=off] *::before,html[data-motion=off] *::after{animation-duration:0s!important;animation-delay:0s!important;transition-duration:0s!important;transition-delay:0s!important;scroll-behavior:auto!important}
+html[data-motion=off] .rArrow,html[data-motion=off] .spRing,html[data-motion=off] .indet i,html[data-motion=off] .bar.indet i{animation-duration:1s!important}
+html[data-motion=off] .hero .art,html[data-motion=off] .spGrid,html[data-motion=off] .bar i::after{animation:none!important}
+
+/* ---------- ลื่นขึ้นทั้งแอป ---------- */
+html[data-motion=full] #views{scroll-behavior:smooth}
+.icard,.railInk,.stage .bannerArt{backface-visibility:hidden}
+/* Dock ลอยทับหน้า Instance: ยกเนื้อหาด้านล่างขึ้นให้พ้น Dock */
+html[data-layout=dock] .stage .bannerBody{bottom:150px}
+html[data-layout=dock] .stage .instActions{bottom:132px}
+html[data-layout=dock] .stage .scrollCue{bottom:104px}
+html[data-layout=dock] #railInst,html[data-layout=dock] #railCustom{padding:24px 6px 4px;margin-top:-20px}

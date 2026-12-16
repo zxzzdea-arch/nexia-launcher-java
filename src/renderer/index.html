@@ -77,17 +77,17 @@
 <div id="app" class="hide">
   <nav class="rail"><span class="railInk" id="railInk"></span>
     <img class="logo" src="logo.png" alt="Nexia">
-    <button class="railBtn on" data-view="home" title="หน้าหลัก"><svg><use href="#i-home"/></svg></button>
-    <button class="railBtn" data-view="library" title="Instance เซิร์ฟเวอร์"><svg><use href="#i-lib"/></svg></button>
-    <button class="railBtn" data-view="custom" title="Instance ของฉัน"><svg><use href="#i-wrench"/></svg></button>
+    <button class="railBtn on" data-view="home" data-label="หน้าหลัก" title="หน้าหลัก"><svg><use href="#i-home"/></svg></button>
+    <button class="railBtn" data-view="library" data-label="เซิร์ฟเวอร์" title="Instance เซิร์ฟเวอร์"><svg><use href="#i-lib"/></svg></button>
+    <button class="railBtn" data-view="custom" data-label="ของฉัน" title="Instance ของฉัน"><svg><use href="#i-wrench"/></svg></button>
     <div class="railSep"></div>
     <div id="railInst"></div>
     <div class="railSep hide" id="railCSep"></div>
     <div id="railCustom"></div>
     <div class="grow"></div>
-    <button class="railBtn" data-view="logs" title="Log"><svg><use href="#i-log"/></svg></button>
-    <button class="railBtn" data-view="version" title="Launcher Version"><svg><use href="#i-ver"/></svg><i class="railDot hide" id="railVerDot"></i></button>
-    <button class="railBtn" data-view="settings" title="ตั้งค่า"><svg><use href="#i-gear"/></svg></button>
+    <button class="railBtn" data-view="logs" data-label="Log" title="Log"><svg><use href="#i-log"/></svg></button>
+    <button class="railBtn" data-view="version" data-label="เวอร์ชัน" title="Launcher Version"><svg><use href="#i-ver"/></svg><i class="railDot hide" id="railVerDot"></i></button>
+    <button class="railBtn" data-view="settings" data-label="ตั้งค่า" title="ตั้งค่า"><svg><use href="#i-gear"/></svg></button>
     <img class="head" id="railHead" alt="" title="">
   </nav>
 
@@ -328,6 +328,15 @@
             <div class="themeRow" id="sAccent"></div>
             <h4 style="margin-top:14px">โทนพื้นหลัง</h4>
             <div class="toneRow" id="sTone"><button data-t="dark">ดำเทา</button><button data-t="black">ดำสนิท</button><button data-t="slate">น้ำเงินเข้ม</button><button data-t="warm">น้ำตาลอุ่น</button></div>
+            <h4 style="margin-top:16px">รูปแบบหน้าจอ</h4>
+            <div class="layRow" id="sLayout">
+              <button data-lay="rail"><i class="lp"><b class="lpRail"></b><s></s><s></s></i><span>แถบข้าง</span></button>
+              <button data-lay="dock"><i class="lp"><s></s><s></s><b class="lpDock"></b></i><span>Dock ลอย</span></button>
+              <button data-lay="top"><i class="lp"><b class="lpTop"></b><s></s><s></s></i><span>แถบบน</span></button>
+            </div>
+            <h4 style="margin-top:16px">แอนิเมชัน</h4>
+            <div class="seg" id="sMotion" style="display:inline-flex"><button data-m="full">เต็มที่</button><button data-m="calm">เรียบ</button><button data-m="off">ปิด</button></div>
+            <p class="muted small" id="sMotionHint" style="margin:8px 0 0"></p>
           </div>
           <div class="card">
             <div class="cardLabel">การเชื่อมต่อ</div>

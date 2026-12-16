@@ -2,6 +2,20 @@
 (function () {
   if (window.NX_LANG !== 'en') { window.t = (s) => s; return; }
   const D = {
+    'รูปแบบหน้าจอ': 'Layout',
+    'แถบข้าง': 'Sidebar',
+    'Dock ลอย': 'Floating dock',
+    'แถบบน': 'Top bar',
+    'แอนิเมชัน': 'Animation',
+    'เต็มที่': 'Full',
+    'เรียบ': 'Calm',
+    'เปลี่ยนหน้าแบบเลื่อนตามทิศ, แสงตามเมาส์บนการ์ด, Dock ขยายไอคอน': 'Directional page slides, cursor light on cards, dock magnify',
+    'เฟดสั้น ๆ ไม่มีการเลื่อน/เบลอ — เบาเครื่อง': 'Short fades, no sliding or blur — lighter on your PC',
+    'ไม่มีแอนิเมชันเลย': 'No animation at all',
+    ' · ตอนนี้ตั้งตาม Windows': ' · currently following Windows',
+    'เซิร์ฟเวอร์': 'Servers',
+    'ของฉัน': 'Mine',
+    'เวอร์ชัน': 'Version',
     'การเชื่อมต่อ': 'Connection',
     'โหลดไม่ได้ / ค้าง?': 'Downloads failing or stuck?',
     'ทดสอบว่าเน็ตเข้าเว็บที่ Nexia ต้องใช้ได้ครบไหม และวัดความเร็วโหลด — ถ้ามีอันไหนขึ้นแดง กดคัดลอกผลส่งให้แอดมินได้เลย': 'Check that your internet can reach every site Nexia needs and measure download speed — if anything shows red, copy the result and send it to an admin',
@@ -630,7 +644,7 @@
   const TH = /[฀-๿]/;
   const tr = (s) => (s && TH.test(s) ? s.replace(RX, (m) => D[m]).replace(/ {2,}/g, ' ') : s);
   window.t = tr;
-  const ATTRS = ['title', 'placeholder', 'aria-label'];
+  const ATTRS = ['title', 'placeholder', 'aria-label', 'data-label'];
   // เขียนเฉพาะเมื่อข้อความเปลี่ยนจริง (กันวนแปลไม่จบ)
   const setText = (n) => { const v = n.nodeValue; if (v && TH.test(v)) { const o = tr(v); if (o !== v) n.nodeValue = o; } };
   const setAttr = (el, a) => { const v = el.getAttribute(a); if (v && TH.test(v)) { const o = tr(v); if (o !== v) el.setAttribute(a, o); } };

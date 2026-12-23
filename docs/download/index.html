@@ -96,6 +96,14 @@ h1 .shine{background:linear-gradient(100deg,#fff 0%,#fff 40%,#8e8e98 50%,#fff 60
 button.ghost{background:transparent;font:inherit;font-weight:500;cursor:pointer;-webkit-appearance:none;appearance:none}
 .ghost:hover{border-color:#555;background:#ffffff08;transform:translateY(-2px)}
 .ghost svg{width:18px;height:18px}
+.linux{margin-top:16px;display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;font-size:13px}
+.linux.hide{display:none}
+.linux .lxLbl{display:inline-flex;align-items:center;gap:6px;color:var(--dim);margin-right:4px}
+.linux .lxLbl svg{width:15px;height:15px}
+.linux a{display:inline-flex;flex-direction:column;align-items:flex-start;padding:8px 14px;border-radius:12px;border:1px solid #ffffff22;color:#fff;text-decoration:none;font-weight:600;line-height:1.2;transition:border-color .2s,background .2s,transform .3s var(--spring)}
+.linux a small{font-weight:400;font-size:11px;color:var(--dim)}
+.linux a:hover{border-color:#fff;background:#ffffff0d;transform:translateY(-2px)}
+.linux.me a[data-lx=appimage]{background:#fff;color:#000;border-color:#fff}.linux.me a[data-lx=appimage] small{color:#0009}
 .meta{margin-top:18px;font-size:12.5px;color:var(--dim);display:flex;gap:16px;justify-content:center;flex-wrap:wrap}
 .meta span{display:inline-flex;gap:6px;align-items:center}
 
@@ -243,6 +251,12 @@ footer a:hover{color:var(--text)}
         คัดลอกลิงก์
       </button>
     </div>
+    <div class="linux rv hide" id="linuxRow">
+      <span class="lxLbl"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 17l6-6-6-6M12 19h8"/></svg>Linux</span>
+      <a href="#" data-lx="appimage" title="ใช้ได้ทุก distro — ดับเบิลคลิกเปิดได้เลย อัปเดตตัวเอง">AppImage<small>ทุก distro</small></a>
+      <a href="#" data-lx="deb" title="Ubuntu / Debian / Mint / Pop!_OS">.deb<small>Ubuntu · Debian · Mint</small></a>
+      <a href="#" data-lx="rpm" title="Fedora / openSUSE / RHEL">.rpm<small>Fedora · openSUSE</small></a>
+    </div>
     <div class="meta rv"><span>Windows 10 / 11 · 64-bit</span><span>·</span><span>ตัวติดตั้งเล็ก โหลดส่วนที่เหลือในตัว</span><span>·</span><span>ฟรี</span><span>·</span><span>อัปเดตตัวเองอัตโนมัติ</span></div>
 
     <div class="stage rv">
@@ -371,6 +385,8 @@ const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [..
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const SETUP = '/dl/Nexia-Launcher-Setup.exe';   // ตัวติดตั้งหน้าตาใหม่ — โหลดตัวเต็มให้พร้อมบอกจำนวนที่โหลด
 let dlUrl = SETUP;
+const IS_LINUX = /Linux|X11/.test(navigator.userAgent) && !/Android|CrOS/.test(navigator.userAgent);
+const LX = {};
 $('#yr').textContent = new Date().getFullYear();
 
 // ---------- intro ----------
@@ -387,18 +403,51 @@ const thaiDate = (d) => { try { return new Date(d).toLocaleDateString('th-TH', {
 fetch('/api/latest', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : Promise.reject(r.status))).then((d) => {
   if (!d || !d.version) throw 0;
   const v = d.version;
-  $('#dlMeta').textContent = `v${v}${d.size ? ' · โหลดตอนติดตั้ง ' + fmtMB(d.size) : ''}${d.date ? ' · ' + thaiDate(d.date) : ''}`;
-  $$('.dlMeta2').forEach((e) => (e.textContent = `v${v} · Windows · 64-bit`));
+  if (!LX.on) {
+    $('#dlMeta').textContent = `v${v}${d.size ? ' · โหลดตอนติดตั้ง ' + fmtMB(d.size) : ''}${d.date ? ' · ' + thaiDate(d.date) : ''}`;
+    $$('.dlMeta2').forEach((e) => (e.textContent = `v${v} · Windows · 64-bit`));
+  }
   $('#vBadge').textContent = 'v' + v; $('#vText').textContent = d.date ? 'เวอร์ชันล่าสุด ออกเมื่อ ' + thaiDate(d.date) : 'เวอร์ชันล่าสุด';
   $('#sVer').textContent = 'v' + v;
   $('#sSize').textContent = d.size ? fmtMB(d.size) : '—';
   if (typeof d.downloads === 'number') { $('#sDl').dataset.count = d.downloads; $('#sDl').textContent = '0'; if (statsSeen) countUp($('#sDl')); }
   else { $('#sDl').textContent = '—'; delete $('#sDl').dataset.count; }
 }).catch(() => {
-  $('#dlMeta').textContent = 'Windows 10 / 11 · 64-bit';
+  if (!LX.on) $('#dlMeta').textContent = 'Windows 10 / 11 · 64-bit';
   $('#vText').textContent = 'Nexia Launcher สำหรับ Windows';
   $('#sVer').textContent = 'ล่าสุด'; $('#sSize').textContent = '—'; $('#sDl').textContent = '—'; delete $('#sDl').dataset.count;
 });
+
+// ---------- Linux (AppImage / deb / rpm จาก latest-linux.yml) ----------
+fetch('/dl/latest-linux.yml', { cache: 'no-store' }).then((r) => (r.ok ? r.text() : Promise.reject(r.status))).then((t) => {
+  const get = (k) => (t.match(new RegExp('^' + k + ':\\s*(.+)$', 'm')) || [])[1]?.trim().replace(/^['"]|['"]$/g, '');
+  const size = (f) => { const m = t.match(new RegExp('url:\\s*' + f.replace(/[.+]/g, '\\$&') + '\\s*\\n\\s*sha512:.*\\n\\s*size:\\s*(\\d+)')); return m ? Number(m[1]) : 0; };
+  LX.appimage = get('path'); LX.deb = get('deb'); LX.rpm = get('rpm');
+  const sizes = { appimage: Number(get('size')) || size(LX.appimage || ''), deb: Number(get('debSize')), rpm: Number(get('rpmSize')) };
+  let any = false;
+  $$('[data-lx]').forEach((a) => {
+    const f = LX[a.dataset.lx];
+    if (!f || !/^[\w.+-]+$/.test(f)) { a.remove(); return; }
+    any = true;
+    if (sizes[a.dataset.lx]) a.querySelector('small').textContent += ' · ' + fmtMB(sizes[a.dataset.lx]);
+    a.href = '/dl/' + encodeURIComponent(f);
+    a.addEventListener('click', (e) => {
+      e.preventDefault();
+      location.href = '/dl/' + encodeURIComponent(f) + '?src=web';
+      toast(a.dataset.lx === 'appimage' ? '⬇️ กำลังดาวน์โหลด… เสร็จแล้วคลิกขวา → Properties → อนุญาตให้รันได้ (หรือ <b>chmod +x</b>) แล้วดับเบิลคลิก' : a.dataset.lx === 'deb' ? '⬇️ กำลังดาวน์โหลด… ดับเบิลคลิกเพื่อติดตั้ง หรือ <b>sudo apt install ./ไฟล์.deb</b>' : '⬇️ กำลังดาวน์โหลด… ติดตั้งด้วย <b>sudo dnf install ./ไฟล์.rpm</b>');
+    });
+  });
+  if (!any) return;
+  $('#linuxRow').classList.remove('hide');
+  if (IS_LINUX) {
+    LX.on = true;
+    $('#linuxRow').classList.add('me');
+    $$('a.dl[data-dl] .t').forEach((t) => { t.firstChild.textContent = 'ดาวน์โหลดสำหรับ Linux'; });
+    dlUrl = '/dl/' + encodeURIComponent(LX.appimage || LX.deb);
+    $('#dlMeta').textContent = (LX.appimage ? 'AppImage · ใช้ได้ทุก distro' : '.deb · Ubuntu / Debian') + ' · 64-bit';
+    $$('.dlMeta2').forEach((e) => (e.textContent = 'Linux · 64-bit'));
+  }
+}).catch(() => {});
 
 // ---------- download click ----------
 function toast(t) { const el = $('#toast'); el.innerHTML = t; el.classList.add('show'); clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove('show'), 6000); }
@@ -417,7 +466,7 @@ $$('[data-dl]').forEach((a) => a.addEventListener('click', (e) => {
     a.append(rip); setTimeout(() => rip.remove(), 700);
   }
   location.href = dlUrl + (dlUrl.includes('?') ? '&' : '?') + 'src=web';
-  toast('⬇️ กำลังดาวน์โหลด… ถ้า Edge เตือน กด <b>⋯ → Keep → Keep anyway</b>');
+  toast(IS_LINUX && dlUrl !== SETUP ? '⬇️ กำลังดาวน์โหลด… AppImage: อนุญาตให้รันได้ (<b>chmod +x</b>) แล้วดับเบิลคลิก' : '⬇️ กำลังดาวน์โหลด… ถ้า Edge เตือน กด <b>⋯ → Keep → Keep anyway</b>');
 }));
 
 // ---------- scramble text ----------

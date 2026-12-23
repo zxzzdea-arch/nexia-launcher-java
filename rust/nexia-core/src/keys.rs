@@ -37,6 +37,8 @@ fn load_or_create() -> Result<Key> {
     };
     let tmp = kf.with_extension("tmp");
     std::fs::write(&tmp, data)?;
+    #[cfg(unix)]
+    { use std::os::unix::fs::PermissionsExt; let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600)); }
     std::fs::rename(&tmp, &kf)?;
     Ok(k)
 }
@@ -121,10 +123,41 @@ pub mod dpapi {
         Ok(v)
     }
 
+    // Linux / macOS: ไม่มี DPAPI → ล็อกด้วย AES-256-GCM ที่ผูกกับเครื่อง (machine-id) + ผู้ใช้ (uid)
+    // ก๊อปไฟล์ key ไปเครื่องอื่น/ผู้ใช้อื่นแล้วเปิดไม่ได้ · รูปแบบ: "LX1" + nonce(12) + ciphertext+tag
     #[cfg(not(windows))]
-    pub fn protect(_: &[u8]) -> Result<Vec<u8>> { Err(Error::msg("DPAPI มีเฉพาะ Windows")) }
+    fn machine_key() -> [u8; 32] {
+        use sha2::{Digest, Sha256};
+        let id = ["/etc/machine-id", "/var/lib/dbus/machine-id"].iter().find_map(|p| std::fs::read_to_string(p).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty())).unwrap_or_else(|| std::env::var("HOSTNAME").unwrap_or_default());
+        #[cfg(unix)]
+        let uid = home_uid();
+        #[cfg(not(unix))]
+        let uid = 0u32;
+        let mut h = Sha256::new();
+        h.update(b"nexia-launcher/vault-key/v1\0"); h.update(id.as_bytes()); h.update(uid.to_le_bytes());
+        h.finalize().into()
+    }
+    #[cfg(unix)]
+    fn home_uid() -> u32 {
+        // uid จากเจ้าของโฟลเดอร์ home (ไม่ต้องพึ่ง libc)
+        use std::os::unix::fs::MetadataExt;
+        std::env::var_os("HOME").and_then(|h| std::fs::metadata(h).ok()).map(|m| m.uid()).unwrap_or(0)
+    }
     #[cfg(not(windows))]
-    pub fn unprotect(_: &[u8]) -> Result<Vec<u8>> { Err(Error::msg("DPAPI มีเฉพาะ Windows")) }
+    pub fn protect(data: &[u8]) -> Result<Vec<u8>> {
+        use aes_gcm::{aead::Aead, Aes256Gcm, KeyInit, Nonce};
+        let n: [u8; 12] = rand::random();
+        let c = Aes256Gcm::new_from_slice(&machine_key()).map_err(|_| Error::msg("key"))?;
+        let ct = c.encrypt(Nonce::from_slice(&n), data).map_err(|_| Error::msg("ล็อกข้อมูลไม่ได้"))?;
+        Ok([b"LX1".as_slice(), &n, &ct].concat())
+    }
+    #[cfg(not(windows))]
+    pub fn unprotect(blob: &[u8]) -> Result<Vec<u8>> {
+        use aes_gcm::{aead::Aead, Aes256Gcm, KeyInit, Nonce};
+        if blob.len() < 3 + 12 + 16 || &blob[..3] != b"LX1" { return Err(Error::msg("รูปแบบข้อมูลไม่รู้จัก")); }
+        let c = Aes256Gcm::new_from_slice(&machine_key()).map_err(|_| Error::msg("key"))?;
+        c.decrypt(Nonce::from_slice(&blob[3..15]), &blob[15..]).map_err(|_| Error::msg("ถอดข้อมูลไม่ได้ (คนละเครื่อง/ผู้ใช้)"))
+    }
 }
 
 #[cfg(test)]
@@ -132,7 +165,6 @@ mod tests {
     use super::*;
 
     #[test]
-    #[cfg(windows)]
     fn dpapi_roundtrip() {
         let blob = dpapi::protect(b"nexia-secret").expect("protect");
         assert_ne!(blob, b"nexia-secret");
@@ -147,7 +179,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg(windows)]
     fn parse_n1_key() {
         let k: Key = [9u8; 32];
         let raw = [b"N1".as_slice(), &dpapi::protect(B64.encode(k).as_bytes()).unwrap()].concat();

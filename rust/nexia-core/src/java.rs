@@ -14,6 +14,12 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 pub fn runtime_dir() -> PathBuf { paths::nexia_root().join("runtime") }
 fn cache_dir() -> PathBuf { paths::nexia_root().join("cache") }
 fn exe(name: &str) -> String { if cfg!(windows) { format!("{name}.exe") } else { name.to_string() } }
+/// ตัวเปิดเกมแบบไม่มีหน้าต่าง console: Windows = javaw.exe · Linux/macOS = java (ไม่มี javaw)
+fn gui() -> String { if cfg!(windows) { "javaw.exe".into() } else { "java".into() } }
+/// ชื่อระบบใน API ของ Adoptium / Azul / Microsoft
+fn api_os() -> &'static str { if cfg!(windows) { "windows" } else if cfg!(target_os = "macos") { "mac" } else { "linux" } }
+/// ไฟล์ Java ที่โหลดมา: Windows = zip · ระบบอื่น = tar.gz (เก็บสิทธิ์รันไฟล์ไว้)
+fn archive_ext() -> &'static str { if cfg!(windows) { "zip" } else { "tar.gz" } }
 
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct JavaInfo {
@@ -39,7 +45,7 @@ pub fn major_of(v: &str) -> u32 {
 
 /// java.exe → javaw.exe (ไม่มีหน้าต่าง console) ถ้ามี
 pub fn to_javaw(p: &Path) -> PathBuf {
-    let w = p.with_file_name(exe("javaw"));
+    let w = p.with_file_name(gui());
     if p.file_name().map(|n| n.to_string_lossy().to_lowercase() == exe("java")).unwrap_or(false) && w.exists() { w } else { p.to_path_buf() }
 }
 pub fn to_java(p: &Path) -> PathBuf { let j = p.with_file_name(exe("java")); if j.exists() { j } else { p.to_path_buf() } }
@@ -84,7 +90,7 @@ fn candidate_homes() -> Vec<(PathBuf, String)> {
     let mut out: Vec<(PathBuf, String)> = vec![];
     let mut seen = HashSet::new();
     let mut add = |h: PathBuf, src: &str| {
-        if h.join("bin").join(exe("javaw")).exists() || (!cfg!(windows) && h.join("bin").join("java").exists()) {
+        if h.join("bin").join(gui()).exists() || (!cfg!(windows) && h.join("bin").join("java").exists()) {
             let k = h.to_string_lossy().to_lowercase();
             if seen.insert(k) { out.push((h, src.to_string())); }
         }
@@ -104,6 +110,16 @@ fn candidate_homes() -> Vec<(PathBuf, String)> {
         }
     }
     if let Some(h) = env("USERPROFILE").or_else(|| env("HOME")) { for d in subdirs(&h.join(".jdks")) { add(d, ".jdks"); } }
+    if cfg!(unix) {
+        // Linux: Java ที่ลงผ่านตัวจัดการแพ็กเกจ / SDKMAN / Minecraft Launcher ตัวทางการ
+        for d in subdirs(Path::new("/usr/lib/jvm")) { add(d, "ระบบ"); }
+        for d in subdirs(Path::new("/usr/java")) { add(d, "ระบบ"); }
+        for d in subdirs(Path::new("/opt")) { if d.file_name().map(|n| n.to_string_lossy().to_lowercase().contains("j")).unwrap_or(false) { add(d, "/opt"); } }
+        if let Some(h) = env("HOME") {
+            for d in subdirs(&h.join(".sdkman/candidates/java")) { add(d, "SDKMAN"); }
+            for comp in subdirs(&h.join(".minecraft/runtime")) { for plat in subdirs(&comp) { for inner in subdirs(&plat) { add(inner, "Minecraft Launcher"); } } }
+        }
+    }
     out
 }
 
@@ -111,7 +127,7 @@ fn candidate_homes() -> Vec<(PathBuf, String)> {
 pub async fn detect(test: bool) -> Vec<JavaInfo> {
     let mut list: Vec<JavaInfo> = vec![];
     for (home, src) in candidate_homes() {
-        let path = home.join("bin").join(exe("javaw"));
+        let path = home.join("bin").join(gui());
         let mut info = JavaInfo { path: path.to_string_lossy().into(), home: home.to_string_lossy().into(), src, version: None, major: None, arch: None, vendor: None, ok: true, error: None };
         if let Some((v, arch, vendor)) = read_release(&home) {
             info.major = Some(major_of(&v)); info.version = Some(v); info.arch = Some(if arch.unwrap_or_default().contains("64") { "x64" } else { "x86" }.into()); info.vendor = vendor;
@@ -140,9 +156,38 @@ pub async fn best_for(major: u32) -> Option<JavaInfo> {
 
 #[derive(Debug, Clone)]
 pub struct JavaPaths { pub javaw: PathBuf, pub java: PathBuf }
-fn pair(home: &Path) -> JavaPaths { JavaPaths { javaw: home.join("bin").join(exe("javaw")), java: home.join("bin").join(exe("java")) } }
+fn pair(home: &Path) -> JavaPaths { JavaPaths { javaw: home.join("bin").join(gui()), java: home.join("bin").join(exe("java")) } }
 
 fn os_arch() -> &'static str { if cfg!(target_arch = "x86") { "x86" } else { "x64" } }
+/// ชื่อแพลตฟอร์มใน all.json ของ Mojang
+fn mojang_plat() -> &'static str {
+    if cfg!(windows) { if os_arch() == "x86" { "windows-x86" } else { "windows-x64" } }
+    else if cfg!(target_os = "macos") { if cfg!(target_arch = "aarch64") { "mac-os-arm64" } else { "mac-os" } }
+    else if cfg!(target_arch = "x86") { "linux-i386" } else { "linux" }
+}
+
+/// Linux: ไฟล์ของ Mojang ที่ต้องรันได้ (bin/java ฯลฯ) ต้องตั้งสิทธิ์ +x · ลิงก์ใน manifest สร้างเป็น symlink
+#[cfg(unix)]
+fn unix_fixup(base: &Path, man: &serde_json::Value) {
+    use std::os::unix::fs::PermissionsExt;
+    let Some(files) = man["files"].as_object() else { return };
+    for (p, f) in files {
+        let Ok(dest) = paths::inside(base, p) else { continue };
+        if f["type"] == "file" && f["executable"] == true {
+            let _ = std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o755));
+        } else if f["type"] == "link" {
+            if let Some(t) = f["target"].as_str().filter(|t| !t.starts_with('/')) {
+                if let Some(d) = dest.parent() { let _ = std::fs::create_dir_all(d); }
+                let _ = std::fs::remove_file(&dest);
+                let _ = std::os::unix::fs::symlink(t, &dest);
+            }
+        }
+    }
+    // กันพลาด: ทุกไฟล์ใน bin/ ต้องรันได้
+    for e in std::fs::read_dir(base.join("bin")).into_iter().flatten().flatten() {
+        let _ = std::fs::set_permissions(e.path(), std::fs::Permissions::from_mode(0o755));
+    }
+}
 
 /// Java ของ Mojang (ไฟล์ละตัว ตรวจ sha1)
 async fn ensure_mojang(ctx: &Ctx, component: &str) -> Result<JavaPaths> {
@@ -154,9 +199,9 @@ async fn ensure_mojang(ctx: &Ctx, component: &str) -> Result<JavaPaths> {
         Ok(a) => a,
         Err(e) => return if jp.javaw.exists() { Ok(jp) } else { Err(e) },
     };
-    let plat = if os_arch() == "x86" { "windows-x86" } else { "windows-x64" };
+    let plat = mojang_plat();
     let entry = &all[plat][component][0];
-    if entry.is_null() { return if jp.javaw.exists() { Ok(jp) } else { Err(Error::msg(format!("ไม่พบ Java {component} สำหรับ Windows"))) }; }
+    if entry.is_null() { return if jp.javaw.exists() { Ok(jp) } else { Err(Error::msg(format!("ไม่พบ Java {component} ของ Mojang สำหรับ {plat}"))) }; }
     let msha = entry["manifest"]["sha1"].as_str().unwrap_or_default();
     if jp.javaw.exists() && std::fs::read_to_string(&mark).unwrap_or_default() == msha { return Ok(jp); }
     let man = get_json(ctx, entry["manifest"]["url"].as_str().unwrap_or_default(), Some(&cache_dir().join(format!("java-{component}.json")))).await?;
@@ -171,6 +216,8 @@ async fn ensure_mojang(ctx: &Ctx, component: &str) -> Result<JavaPaths> {
     }
     let name = entry["version"]["name"].as_str().unwrap_or(component);
     fetch_all(ctx, &format!("Java {name}"), jobs, 8, Some(Duration::from_secs(60))).await?;
+    #[cfg(unix)]
+    unix_fixup(&base, &man);
     std::fs::write(&mark, msha)?;
     Ok(jp)
 }
@@ -191,20 +238,20 @@ async fn resolve_src(src: Src, major: u32) -> Result<ZipInfo> {
     let arch = if os_arch() == "x86" { "x32" } else { "x64" };
     match src {
         Src::Adoptium => {
-            let u = format!("https://api.adoptium.net/v3/assets/latest/{major}/hotspot?architecture={arch}&image_type=jre&os=windows&vendor=eclipse");
+            let u = format!("https://api.adoptium.net/v3/assets/latest/{major}/hotspot?architecture={arch}&image_type=jre&os={}&vendor=eclipse", api_os());
             if let Ok(r) = c.get(&u).timeout(Duration::from_secs(15)).send().await {
                 if let Ok(j) = r.json::<serde_json::Value>().await {
-                    if let Some(a) = j.as_array().and_then(|a| a.iter().find(|x| x["binary"]["package"]["link"].as_str().map(|l| l.ends_with(".zip")).unwrap_or(false))) {
+                    if let Some(a) = j.as_array().and_then(|a| a.iter().find(|x| x["binary"]["package"]["link"].as_str().map(|l| l.ends_with(&format!(".{}", archive_ext()))).unwrap_or(false))) {
                         let p = &a["binary"]["package"];
                         return Ok(ZipInfo { url: p["link"].as_str().unwrap().into(), sha256: p["checksum"].as_str().map(Into::into), size: p["size"].as_u64() });
                     }
                 }
             }
-            Ok(ZipInfo { url: format!("https://api.adoptium.net/v3/binary/latest/{major}/ga/windows/{arch}/jre/hotspot/normal/eclipse?project=jdk"), sha256: None, size: None })
+            Ok(ZipInfo { url: format!("https://api.adoptium.net/v3/binary/latest/{major}/ga/{}/{arch}/jre/hotspot/normal/eclipse?project=jdk", api_os()), sha256: None, size: None })
         }
         Src::Zulu => {
             let a = if arch == "x32" { "i686" } else { "x64" };
-            let u = format!("https://api.azul.com/metadata/v1/zulu/packages/?java_version={major}&os=windows&arch={a}&archive_type=zip&java_package_type=jre&javafx_bundled=false&latest=true&release_status=ga&availability_types=CA&page_size=1");
+            let u = format!("https://api.azul.com/metadata/v1/zulu/packages/?java_version={major}&os={}&arch={a}&archive_type={}&java_package_type=jre&javafx_bundled=false&latest=true&release_status=ga&availability_types=CA&page_size=1", if cfg!(windows) { "windows" } else if cfg!(target_os = "macos") { "macos" } else { "linux_glibc" }, archive_ext());
             let j: serde_json::Value = c.get(&u).timeout(Duration::from_secs(15)).send().await?.json().await?;
             let p = &j[0];
             let url = p["download_url"].as_str().ok_or_else(|| Error::msg(format!("Azul ไม่มี Java {major}")))?.to_string();
@@ -218,7 +265,7 @@ async fn resolve_src(src: Src, major: u32) -> Result<ZipInfo> {
         }
         Src::MsJdk => {
             if ![11, 17, 21, 25].contains(&major) || arch != "x64" { return Err(Error::msg(format!("Microsoft ไม่มี Java {major}"))); }
-            Ok(ZipInfo { url: format!("https://aka.ms/download-jdk/microsoft-jdk-{major}-windows-x64.zip"), sha256: None, size: None })
+            Ok(ZipInfo { url: format!("https://aka.ms/download-jdk/microsoft-jdk-{major}-{}-x64.{}", api_os() .replace("mac", "macOS"), archive_ext()), sha256: None, size: None })
         }
     }
 }
@@ -231,17 +278,34 @@ fn sha256_file(p: &Path) -> Result<String> {
     Ok(hex::encode(h.finalize()))
 }
 
-/// แตก zip ของ Java ลงโฟลเดอร์ชั่วคราวก่อน เสร็จแล้วค่อยย้าย (กันโฟลเดอร์ครึ่ง ๆ ถ้าไฟดับ/แอนตี้ไวรัส)
-fn unpack_java(zip: &Path, base: &Path, ctx: &Ctx) -> Result<()> {
+/// แตกไฟล์ Java ลงโฟลเดอร์ชั่วคราวก่อน เสร็จแล้วค่อยย้าย (กันโฟลเดอร์ครึ่ง ๆ ถ้าไฟดับ/แอนตี้ไวรัส)
+fn unpack_java(file: &Path, base: &Path, ctx: &Ctx) -> Result<()> {
+    if archive_ext() == "zip" { unpack_zip(file, base, ctx) } else { unpack_tgz(file, base, ctx) }
+}
+
+/// หา root ของ Java ในไฟล์: โฟลเดอร์ที่มี bin/javaw.exe (Windows) / bin/java (Linux)
+fn java_root(names: impl Iterator<Item = String>) -> Option<String> {
+    let want = format!("bin/{}", gui());
+    names.filter(|n| n.to_lowercase().ends_with(&want) && !n.contains("/legal/"))
+        .map(|n| n[..n.len() - want.len()].to_string())
+        .min_by_key(|r| r.len())
+}
+
+/// symlink ใน tar ต้องชี้อยู่ในโฟลเดอร์ Java เท่านั้น
+fn link_ok(base: &Path, link: &Path, target: &str) -> bool {
+    if target.starts_with('/') { return false; }
+    let mut cur: Vec<std::ffi::OsString> = link.parent().unwrap_or(base).strip_prefix(base).map(|r| r.components().map(|c| c.as_os_str().to_owned()).collect()).unwrap_or_default();
+    for part in target.split('/') {
+        match part { "" | "." => {}, ".." => { if cur.pop().is_none() { return false; } }, p => cur.push(p.into()) }
+    }
+    true
+}
+
+fn unpack_zip(zip: &Path, base: &Path, ctx: &Ctx) -> Result<()> {
     let f = std::fs::File::open(zip)?;
     let mut z = zip::ZipArchive::new(f).map_err(|_| Error::msg("ไฟล์ zip Java เสีย"))?;
-    let mut root: Option<String> = None;
-    for i in 0..z.len() {
-        let n = z.by_index(i).map(|e| e.name().to_string()).unwrap_or_default();
-        let l = n.to_lowercase();
-        if l.ends_with("bin/javaw.exe") { root = Some(n[..n.len() - "bin/javaw.exe".len()].to_string()); break; }
-    }
-    let root = root.ok_or_else(|| Error::msg("ไฟล์ Java ไม่สมบูรณ์"))?;
+    let names: Vec<String> = (0..z.len()).map(|i| z.by_index(i).map(|e| e.name().to_string()).unwrap_or_default()).collect();
+    let root = java_root(names.into_iter()).ok_or_else(|| Error::msg("ไฟล์ Java ไม่สมบูรณ์"))?;
     let tmp = base.with_extension("partial");
     let _ = std::fs::remove_dir_all(&tmp);
     std::fs::create_dir_all(&tmp)?;
@@ -255,6 +319,46 @@ fn unpack_java(zip: &Path, base: &Path, ctx: &Ctx) -> Result<()> {
         if let Some(d) = out.parent() { std::fs::create_dir_all(d)?; }
         let mut w = std::fs::File::create(&out)?;
         std::io::copy(&mut e, &mut w)?;
+        #[cfg(unix)]
+        if let Some(m) = e.unix_mode() { use std::os::unix::fs::PermissionsExt; let _ = std::fs::set_permissions(&out, std::fs::Permissions::from_mode(m & 0o777)); }
+        if i % 40 == 0 { ctx.progress("java", format!("กำลังแตกไฟล์ Java {i}/{total}"), Some(i as f64 / total as f64)); }
+    }
+    let _ = std::fs::remove_dir_all(base);
+    std::fs::rename(&tmp, base)?;
+    Ok(())
+}
+
+/// tar.gz (Linux / macOS) — เก็บสิทธิ์ไฟล์และ symlink ตามต้นฉบับ
+fn unpack_tgz(tgz: &Path, base: &Path, ctx: &Ctx) -> Result<()> {
+    let open = || -> Result<tar::Archive<flate2::read::GzDecoder<std::fs::File>>> { Ok(tar::Archive::new(flate2::read::GzDecoder::new(std::fs::File::open(tgz)?))) };
+    let bad = |_| Error::msg("ไฟล์ tar.gz Java เสีย");
+    let names: Vec<String> = open()?.entries().map_err(bad)?.filter_map(|e| e.ok().and_then(|e| e.path().ok().map(|p| p.to_string_lossy().to_string()))).collect();
+    let root = java_root(names.iter().cloned()).ok_or_else(|| Error::msg("ไฟล์ Java ไม่สมบูรณ์"))?;
+    let total = names.len().max(1);
+    let tmp = base.with_extension("partial");
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::create_dir_all(&tmp)?;
+    let mut ar = open()?;
+    ar.set_preserve_permissions(true);
+    for (i, e) in ar.entries().map_err(bad)?.enumerate() {
+        ctx.check()?;
+        let mut e = e.map_err(bad)?;
+        let name = e.path().map_err(bad)?.to_string_lossy().to_string();
+        let Some(rel) = name.strip_prefix(&root).map(|r| r.trim_end_matches('/').to_string()).filter(|r| !r.is_empty()) else { continue };
+        let Ok(out) = paths::inside(&tmp, &rel) else { continue };
+        if let Some(d) = out.parent() { std::fs::create_dir_all(d)?; }
+        let kind = e.header().entry_type();
+        if kind.is_symlink() {
+            // symlink ต้องชี้ภายในโฟลเดอร์ Java เท่านั้น
+            let Some(t) = e.link_name().ok().flatten().map(|t| t.to_string_lossy().to_string()) else { continue };
+            if !link_ok(&tmp, &out, &t) { continue; }
+            #[cfg(unix)]
+            { let _ = std::fs::remove_file(&out); let _ = std::os::unix::fs::symlink(&t, &out); }
+            continue;
+        }
+        if kind.is_dir() { std::fs::create_dir_all(&out)?; continue; }
+        if !kind.is_file() { continue; }
+        e.unpack(&out).map_err(|x| Error::msg(format!("แตกไฟล์ Java ไม่ได้: {x}")))?;
         if i % 40 == 0 { ctx.progress("java", format!("กำลังแตกไฟล์ Java {i}/{total}"), Some(i as f64 / total as f64)); }
     }
     let _ = std::fs::remove_dir_all(base);
@@ -269,7 +373,7 @@ async fn ensure_zip(ctx: &Ctx, src: Src, major: u32) -> Result<JavaPaths> {
     ctx.progress("java", format!("กำลังหา Java {major} จาก {}...", src.name()), None);
     ctx.warn(format!("ลองโหลด Java {major} จาก {}", src.name()));
     let info = resolve_src(src, major).await?;
-    let zip = cache_dir().join(format!("{}-{major}-{}.zip", src.id(), os_arch()));
+    let zip = cache_dir().join(format!("{}-{major}-{}.{}", src.id(), os_arch(), archive_ext()));
     for attempt in 1..=2 {
         let on = { let ctx = ctx.clone(); let sz = info.size; move |n: u64| ctx.progress("download", format!("Java {major} ({}) {:.0}{} MB", src.name(), n as f64 / 1048576.0, sz.map(|s| format!(" / {:.0}", s as f64 / 1048576.0)).unwrap_or_default()), sz.map(|s| n as f64 / s as f64)) };
         let log = { let ctx = ctx.clone(); move |m: &str| ctx.warn(m) };
@@ -290,7 +394,7 @@ async fn ensure_zip(ctx: &Ctx, src: Src, major: u32) -> Result<JavaPaths> {
             ctx.warn(format!("⚠ {} — โหลดใหม่", e.message)); continue;
         }
         let _ = std::fs::remove_file(&zip);
-        if !jp.javaw.exists() { return Err(Error::msg("แตกไฟล์ Java แล้วไม่พบ javaw.exe — แอนตี้ไวรัสอาจลบไฟล์ [AV]")); }
+        if !jp.javaw.exists() { return Err(Error::msg(if cfg!(windows) { "แตกไฟล์ Java แล้วไม่พบ javaw.exe — แอนตี้ไวรัสอาจลบไฟล์ [AV]" } else { "แตกไฟล์ Java แล้วไม่พบ bin/java" })); }
         return Ok(jp);
     }
     Err(Error::msg(format!("โหลด Java จาก {} ไม่สำเร็จ", src.name())))
@@ -317,7 +421,7 @@ pub async fn resolve(ctx: &Ctx, component: Option<&str>, required: Option<u32>, 
         }
         ctx.warn(if r.ok { format!("⚠ Java {} ที่เลือกไว้ใช้กับเกมนี้ไม่ได้ (ต้อง Java {required} ขึ้นไป) — สลับเป็นอัตโนมัติ", r.major.unwrap_or(0)) } else { format!("⚠ Java ที่เลือกไว้เปิดไม่ได้ ({}) — สลับเป็นอัตโนมัติ", r.error.unwrap_or_default()) });
     }
-    let nexia_j = runtime_dir().join(component).join("bin").join(exe("javaw"));
+    let nexia_j = runtime_dir().join(component).join("bin").join(gui());
     let zip_j = SOURCES.iter().map(|s| pair(&s.dir(required))).find(|p| p.javaw.exists() && !p.javaw.parent().unwrap().parent().unwrap().with_extension("partial").exists());
     if !nexia_j.exists() && zip_j.is_none() {
         ctx.progress("java", format!("กำลังหา Java {required} ในเครื่อง..."), None);
@@ -368,4 +472,47 @@ pub async fn resolve(ctx: &Ctx, component: Option<&str>, required: Option<u32>, 
     let joined: String = errs.join(" · ").chars().take(400).collect();
     let av = errs.iter().any(|x| x.contains("[AV]") || x.to_lowercase().contains("denied") || x.to_lowercase().contains("virus"));
     Err(Error::msg(format!("โหลด Java {required} ไม่สำเร็จจากทุกแหล่ง ({joined}) — ลองปิดแอนตี้ไวรัสชั่วคราว, เปลี่ยนเน็ต/ปิด VPN, หรือเลือก Java {required} เองในตั้งค่า{}", if av { " [AV]" } else { "" })))
+}
+
+#[cfg(test)]
+mod linux_tests {
+    use super::*;
+    #[test]
+    fn root_and_links() {
+        let g = gui();
+        let r = java_root(vec![format!("jdk-17.0.9+9-jre/legal/x"), format!("jdk-17.0.9+9-jre/bin/{g}"), format!("jdk-17.0.9+9-jre/jre/bin/{g}")].into_iter());
+        assert_eq!(r.as_deref(), Some("jdk-17.0.9+9-jre/"));
+        let b = Path::new("/t/base");
+        assert!(link_ok(b, &b.join("lib/a.so"), "../lib/server/libjvm.so"));
+        assert!(!link_ok(b, &b.join("lib/a.so"), "../../../etc/passwd"));
+        assert!(!link_ok(b, &b.join("a"), "/etc/passwd"));
+    }
+    #[cfg(unix)]
+    #[test]
+    fn tgz_keeps_exec_bit() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = std::env::temp_dir().join(format!("nx-tgz-{}", rand::random::<u32>()));
+        std::fs::create_dir_all(&d).unwrap();
+        let f = d.join("j.tar.gz");
+        {
+            let gz = flate2::write::GzEncoder::new(std::fs::File::create(&f).unwrap(), flate2::Compression::fast());
+            let mut t = tar::Builder::new(gz);
+            let mut h = tar::Header::new_gnu(); h.set_size(4); h.set_mode(0o755); h.set_cksum();
+            t.append_data(&mut h, "jdk-21-jre/bin/java", &b"#!sh"[..]).unwrap();
+            let mut h = tar::Header::new_gnu(); h.set_size(2); h.set_mode(0o644); h.set_cksum();
+            t.append_data(&mut h, "jdk-21-jre/lib/x.so", &b"so"[..]).unwrap();
+            let mut h = tar::Header::new_gnu(); h.set_entry_type(tar::EntryType::Symlink); h.set_size(0); h.set_mode(0o777); h.set_cksum();
+            t.append_link(&mut h, "jdk-21-jre/lib/evil", "../../../../etc/passwd").unwrap();
+            t.into_inner().unwrap().finish().unwrap();
+        }
+        let base = d.join("out");
+        struct Q; impl crate::report::Reporter for Q { fn progress(&self, _: crate::report::Progress) {} fn log(&self, _: &str, _: crate::report::Level) {} }
+        let ctx = crate::report::Ctx::new(std::sync::Arc::new(Q));
+        unpack_tgz(&f, &base, &ctx).unwrap();
+        let m = std::fs::metadata(base.join("bin/java")).unwrap().permissions().mode();
+        assert!(m & 0o111 != 0, "exec bit lost: {m:o}");
+        assert!(base.join("lib/x.so").exists());
+        assert!(std::fs::symlink_metadata(base.join("lib/evil")).is_err(), "unsafe symlink created");
+        let _ = std::fs::remove_dir_all(&d);
+    }
 }

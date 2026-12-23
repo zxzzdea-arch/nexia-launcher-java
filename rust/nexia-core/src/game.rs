@@ -29,11 +29,13 @@ pub struct InstanceSpec {
 }
 
 // ---------------- rules ----------------
+/// ชื่อระบบตามที่ไฟล์เวอร์ชันของ Mojang ใช้ (rules.os.name / natives)
+pub fn os_name() -> &'static str { if cfg!(windows) { "windows" } else if cfg!(target_os = "macos") { "osx" } else { "linux" } }
 fn os_release() -> String {
     #[cfg(windows)]
     { std::process::Command::new("cmd").args(["/C", "ver"]).output().ok().map(|o| String::from_utf8_lossy(&o.stdout).split("Version ").nth(1).unwrap_or("10.0").trim_end_matches(|c: char| !c.is_ascii_digit()).to_string()).unwrap_or_else(|| "10.0".into()) }
     #[cfg(not(windows))]
-    { "10.0".into() }
+    { std::fs::read_to_string("/proc/sys/kernel/osrelease").map(|s| s.trim().to_string()).unwrap_or_else(|_| "5.0".into()) }
 }
 
 pub fn allowed(rules: &Value) -> bool {
@@ -43,7 +45,7 @@ pub fn allowed(rules: &Value) -> bool {
         let mut m = true;
         if r.get("features").is_some() { m = false; } // ไม่ใช้ demo / quick play / custom resolution
         if let Some(o) = r.get("os") {
-            if o["name"].as_str().map(|n| n != "windows").unwrap_or(false) { m = false; }
+            if o["name"].as_str().map(|n| n != os_name()).unwrap_or(false) { m = false; }
             if o["arch"].as_str().map(|a| a != os_arch()).unwrap_or(false) { m = false; }
             if let Some(v) = o["version"].as_str() { if !simple_regex_prefix(v, &os_release()) { m = false; } }
         }
@@ -228,7 +230,7 @@ pub fn plan_libraries(v: &Value) -> (Libs, Vec<Job>) {
         if !allowed(&lib["rules"]) { continue; }
         let name = lib["name"].as_str().unwrap_or_default();
         // natives แบบเก่า (ก่อน 1.19)
-        if let Some(cls) = lib["natives"]["windows"].as_str() {
+        if let Some(cls) = lib["natives"][os_name()].as_str() {
             let cls = cls.replace("${arch}", if os_arch() == "x64" { "64" } else { "32" });
             let a = &lib["downloads"]["classifiers"][&cls];
             if let Some(p) = a["path"].as_str() {
@@ -482,7 +484,9 @@ mod tests {
     fn rules() {
         assert!(allowed(&json!(null)));
         assert!(allowed(&json!([{ "action": "allow" }, { "action": "disallow", "os": { "name": "osx" } }])));
-        assert!(!allowed(&json!([{ "action": "allow", "os": { "name": "linux" } }])));
+        let other = if os_name() == "windows" { "linux" } else { "windows" };
+        assert!(!allowed(&json!([{ "action": "allow", "os": { "name": other } }])));
+        assert!(allowed(&json!([{ "action": "allow", "os": { "name": os_name() } }])));
         assert!(!allowed(&json!([{ "action": "allow", "features": { "is_demo_user": true } }])));
     }
     #[test]

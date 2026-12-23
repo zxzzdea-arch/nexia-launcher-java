@@ -64,7 +64,10 @@ async fn connect() -> Option<Box<dyn Pipe>> {
         if let Ok(p) = tokio::net::windows::named_pipe::ClientOptions::new().open(format!(r"\\.\pipe\discord-ipc-{i}")) { return Some(Box::new(p)); }
         #[cfg(unix)]
         for base in ["XDG_RUNTIME_DIR", "TMPDIR", "TMP", "TEMP"].iter().filter_map(|k| std::env::var(k).ok()).chain(std::iter::once("/tmp".to_string())) {
-            if let Ok(s) = tokio::net::UnixStream::connect(format!("{base}/discord-ipc-{i}")).await { return Some(Box::new(s)); }
+            // ปกติ / Flatpak / Snap
+            for sub in ["", "app/com.discordapp.Discord/", "snap.discord/"] {
+                if let Ok(s) = tokio::net::UnixStream::connect(format!("{base}/{sub}discord-ipc-{i}")).await { return Some(Box::new(s)); }
+            }
         }
     }
     None

@@ -308,7 +308,7 @@ pub async fn loader_versions(loader: &str, mcv: &str) -> Result<Vec<Value>> {
 fn bad_rel(rel: &str) -> bool {
     rel.is_empty() || rel.starts_with('/') || rel.contains('\\') || rel.contains(':') || rel.split('/').any(|p| p == "..")
 }
-fn exe_like(rel: &str) -> bool { let l = rel.to_lowercase(); [".exe", ".bat", ".cmd", ".ps1", ".vbs", ".msi", ".dll", ".scr", ".lnk"].iter().any(|e| l.ends_with(e)) }
+fn exe_like(rel: &str) -> bool { let l = rel.to_lowercase(); [".exe", ".bat", ".cmd", ".ps1", ".vbs", ".msi", ".dll", ".scr", ".lnk", ".sh", ".desktop", ".appimage", ".so", ".dylib", ".command"].iter().any(|e| l.ends_with(e)) }
 fn nxpack_allowed(rel: &str) -> bool {
     ["mods/", "config/", "resourcepacks/", "shaderpacks/", "kubejs/", "defaultconfigs/", "saves/"].iter().any(|p| rel.starts_with(p))
         || ["options.txt", IMG_BANNER, IMG_ICON, VID[0], VID[1]].contains(&rel)

@@ -31,7 +31,12 @@ fn shim(preload: &str) -> String {
   T.event.listen('nx', (ev) => {{ const l = subs.get(ev.payload.ch); if (l) for (const f of l) {{ try {{ f(ev.payload.p); }} catch (e) {{ console.error(e); }} }} }});
   const on = (ch) => (fn) => {{ if (!subs.has(ch)) subs.set(ch, []); subs.get(ch).push(fn); }};
   // ลากหน้าต่าง: ใช้ -webkit-app-region เดิมใน CSS (Electron) → เรียก startDragging ของ Tauri
-  const region = (el) => {{ for (; el && el.nodeType === 1; el = el.parentElement) {{ const cs = getComputedStyle(el); const r = cs.getPropertyValue('app-region') || cs.getPropertyValue('-webkit-app-region') || cs.webkitAppRegion; if (r === 'drag' || r === 'no-drag') return r; if (/^(BUTTON|INPUT|SELECT|TEXTAREA|A)$/.test(el.tagName)) return 'no-drag'; }} return ''; }};
+  // Linux (WebKitGTK) ไม่รู้จัก -webkit-app-region → ใช้ --nx-region ที่ build.rs ใส่ไว้คู่กันแทน (สืบทอดลงลูกเหมือน Electron)
+  const NATIVE = CSS.supports('-webkit-app-region', 'drag') || CSS.supports('app-region', 'drag');
+  const region = (el) => {{
+    if (!NATIVE) {{ const t = el; for (; el && el.nodeType === 1; el = el.parentElement) {{ if (/^(BUTTON|INPUT|SELECT|TEXTAREA|A|LABEL)$/.test(el.tagName)) return 'no-drag'; }} return t && t.nodeType === 1 ? getComputedStyle(t).getPropertyValue('--nx-region').trim() : ''; }}
+    for (; el && el.nodeType === 1; el = el.parentElement) {{ const cs = getComputedStyle(el); const r = cs.getPropertyValue('app-region') || cs.getPropertyValue('-webkit-app-region') || cs.webkitAppRegion; if (r === 'drag' || r === 'no-drag') return r; if (/^(BUTTON|INPUT|SELECT|TEXTAREA|A)$/.test(el.tagName)) return 'no-drag'; }} return '';
+  }};
   document.addEventListener('mousedown', (e) => {{ if (e.button !== 0 || region(e.target) !== 'drag') return; if (e.detail === 2) inv('win', 'max'); else T.window.getCurrentWindow().startDragging(); }});
   // F5 / Ctrl+R = รีเฟรชรายการ (ไม่รีโหลดทั้งหน้า) · ปิด devtools/print/ค้นหาในหน้า
   window.addEventListener('keydown', (e) => {{ const k = String(e.key).toLowerCase(); if (k === 'f5' || ((e.ctrlKey || e.metaKey) && k === 'r')) {{ e.preventDefault(); const l = subs.get('refresh-key'); if (l) l.forEach((f) => f()); }} else if ((e.ctrlKey || e.metaKey) && (k === 'p' || k === 'f' || k === 'u' || k === 'g')) e.preventDefault(); }}, true);
@@ -43,6 +48,29 @@ fn shim(preload: &str) -> String {
   window.nexia = {obj};
 }})();
 "#)
+}
+
+fn linux_css(css: &str) -> String {
+    let mut out = String::with_capacity(css.len() + 4096);
+    let mut rest = css;
+    loop {
+        let a = rest.find("-webkit-app-region");
+        let b = rest.find("backdrop-filter").filter(|&i| i < 8 || &rest[i - 8..i] != "-webkit-");
+        let Some(i) = [a, b].into_iter().flatten().min() else { out.push_str(rest); break };
+        out.push_str(&rest[..i]);
+        let tail = &rest[i..];
+        let end = tail.find(|c: char| c == ';' || c == '}').unwrap_or(tail.len());
+        let decl = &tail[..end];
+        let val = decl.splitn(2, ':').nth(1).unwrap_or("").trim();
+        if decl.starts_with("-webkit-app-region") {
+            let v = val.trim_end_matches("!important").trim();
+            out.push_str(decl); out.push_str(";--nx-region:"); out.push_str(v);
+        } else {
+            out.push_str("-webkit-backdrop-filter:"); out.push_str(val); out.push(';'); out.push_str(decl);
+        }
+        rest = &tail[end..];
+    }
+    out
 }
 
 fn main() {
@@ -61,6 +89,9 @@ fn main() {
     html = html.replacen("<script src=\"boot.js\"></script>", "<script src=\"nexia-shim.js\"></script><script src=\"boot.js\"></script>", 1);
     assert!(html.contains("nexia-shim.js"), "index.html: ไม่เจอ boot.js");
     fs::write(dist.join("index.html"), html).unwrap();
+    // CSS สำหรับ Linux (WebKitGTK): คู่ --nx-region กับ -webkit-app-region · -webkit-backdrop-filter ให้ WebKit รุ่นเก่า
+    let css_p = dist.join("style.css");
+    fs::write(&css_p, linux_css(&fs::read_to_string(&css_p).unwrap())).unwrap();
     fs::write(dist.join("nexia-shim.js"), shim(&fs::read_to_string(&preload).unwrap())).unwrap();
     tauri_build::build();
 }

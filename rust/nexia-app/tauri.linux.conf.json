@@ -1,0 +1,14 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "mainBinaryName": "nexia-launcher",
+  "bundle": {
+    "targets": ["appimage", "deb", "rpm"],
+    "category": "Game",
+    "longDescription": "Nexia Launcher — Minecraft Java launcher by Nexia Studio",
+    "linux": {
+      "appimage": { "bundleMediaFramework": false },
+      "deb": { "section": "games" },
+      "rpm": { "release": "1" }
+    }
+  }
+}

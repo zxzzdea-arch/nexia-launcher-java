@@ -1,3 +1,6 @@
+// Linux (WebKitGTK) — ซ่อน/ปรับสิ่งที่มีเฉพาะ Windows
+const IS_LINUX = /Linux|X11/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent);
+if (IS_LINUX) document.documentElement.dataset.os = 'linux';
 const isC = (id) => /^c_[a-z0-9]{6,20}$/.test(String(id || ''));
 const LOCALE = window.NX_LANG === 'en' ? 'en-GB' : 'th-TH';
 const $ = (id) => document.getElementById(id);
@@ -1167,7 +1170,7 @@ function renderLook() {
   const lay = document.documentElement.dataset.layout, mo = document.documentElement.dataset.motion;
   $('sLayout').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.lay === lay));
   $('sMotion').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.m === mo));
-  $('sMotionHint').textContent = { full: 'เปลี่ยนหน้าแบบเลื่อนตามทิศ, แสงตามเมาส์บนการ์ด, Dock ขยายไอคอน', calm: 'เฟดสั้น ๆ ไม่มีการเลื่อน/เบลอ — เบาเครื่อง', off: 'ไม่มีแอนิเมชันเลย' }[mo] + ((st.motion || 'auto') === 'auto' ? ' · ตอนนี้ตั้งตาม Windows' : '');
+  $('sMotionHint').textContent = { full: 'เปลี่ยนหน้าแบบเลื่อนตามทิศ, แสงตามเมาส์บนการ์ด, Dock ขยายไอคอน', calm: 'เฟดสั้น ๆ ไม่มีการเลื่อน/เบลอ — เบาเครื่อง', off: 'ไม่มีแอนิเมชันเลย' }[mo] + ((st.motion || 'auto') === 'auto' ? (IS_LINUX ? ' · ตอนนี้ตั้งตามระบบ' : ' · ตอนนี้ตั้งตาม Windows') : '');
 }
 async function saveLook(patch) {
   Object.assign(S.settings, patch);

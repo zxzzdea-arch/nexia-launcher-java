@@ -1020,3 +1020,6 @@ html[data-motion=off] .nCard,html[data-motion=off] .nImg,html[data-motion=off] .
 html[data-motion=off] .nTime{display:none}
 html[data-layout=dock] main,html[data-layout=dock] #views,html[data-layout=dock] .view{scroll-padding-bottom:132px}
 html[data-layout=top] main,html[data-layout=top] #views,html[data-layout=top] .view{scroll-padding-top:64px}
+
+/* Linux: ไม่มี Windows Defender */
+html[data-os=linux] #avGo,html[data-os=linux] .winOnly{display:none!important}

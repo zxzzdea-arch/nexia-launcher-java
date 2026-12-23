@@ -73,7 +73,7 @@ async fn dispatch(nx: &Arc<Nx>, ch: &str, args: &[Value]) -> R {
         }
         "settings:pickJava" => {
             let app2 = app.clone();
-            let Some(f) = blocking(move || app2.dialog().file().set_title("เลือก java.exe หรือ javaw.exe").add_filter("Java", &["exe"]).blocking_pick_file()).await? else { return Ok(json!("")) };
+            let Some(f) = blocking(move || { let d = app2.dialog().file(); if cfg!(windows) { d.set_title("เลือก java.exe หรือ javaw.exe").add_filter("Java", &["exe"]) } else { d.set_title("เลือกไฟล์ java (เช่น /usr/lib/jvm/.../bin/java)") }.blocking_pick_file() }).await? else { return Ok(json!("")) };
             let p = java::to_javaw(&f.into_path().map_err(|e| e.to_string())?);
             let t = java::probe(&p, Duration::from_secs(15)).await;
             if !t.ok { return err(format!("ไฟล์นี้เปิด Java ไม่ได้: {}", t.error.unwrap_or_default())); }

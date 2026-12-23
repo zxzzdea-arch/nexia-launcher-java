@@ -10,6 +10,9 @@
   await wait(2500);
   ok('window.nexia มีครบ', N && Object.keys(N).length >= 80, N && Object.keys(N).length);
   ok('หน้าจอวาดแล้ว (.rail)', !!document.querySelector('.rail'));
+  // ลากหน้าต่างได้ทั้ง Windows (app-region) และ Linux (--nx-region)
+  { const reg = (sel) => { const el = document.querySelector(sel); if (!el) return 'missing'; const cs = getComputedStyle(el); return (cs.getPropertyValue('app-region') || cs.getPropertyValue('-webkit-app-region') || '').trim() || cs.getPropertyValue('--nx-region').trim(); };
+    ok('แถบลากหน้าต่าง (.drag = drag, ปุ่ม = no-drag)', reg('.drag') === 'drag' && reg('.tb') === 'no-drag', reg('.drag') + '/' + reg('.tb')); }
   for (const ch of ['log', 'custom:importProgress']) out.events[ch] = 0;
   N.onLog(() => out.events.log++);
   await t('system', async () => { const s = await N.system(); ok('system: version + RAM', !!s.version && s.totalRam > 0, s); });

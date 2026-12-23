@@ -11,13 +11,35 @@ use std::time::Duration;
 #[derive(Debug, Clone, PartialEq)]
 pub struct Rel { pub version: String, pub path: String, pub sha512: String, pub size: Option<u64> }
 
-/// latest.yml แบบง่าย (electron-builder): version / path / sha512 / files[0].size
-pub fn parse_yml(t: &str) -> Option<Rel> {
-    let get = |k: &str| t.lines().find_map(|l| l.trim_start_matches(['-', ' ']).strip_prefix(&format!("{k}:")).map(|v| v.trim().trim_matches(['\'', '"']).to_string()));
-    let path = get("path").or_else(|| get("url"))?;
-    if path.contains('/') || path.contains('\\') || path.contains("..") || !path.to_lowercase().ends_with(".exe") { return None; }
-    Some(Rel { version: get("version")?, path, sha512: get("sha512")?, size: get("size").and_then(|s| s.parse().ok()) })
+/// วิธีที่ติดตั้งไว้บนเครื่องนี้ → เลือกไฟล์อัปเดตให้ตรง
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Kind { Exe, AppImage, Deb, Rpm }
+impl Kind {
+    pub fn ext(self) -> &'static str { match self { Kind::Exe => ".exe", Kind::AppImage => ".appimage", Kind::Deb => ".deb", Kind::Rpm => ".rpm" } }
+    /// คีย์ใน latest-linux.yml (AppImage ใช้ path/sha512/size หลักเหมือน latest.yml)
+    fn key(self) -> &'static str { match self { Kind::Deb => "deb", Kind::Rpm => "rpm", _ => "" } }
 }
+pub fn kind() -> Kind {
+    if cfg!(windows) { return Kind::Exe; }
+    if std::env::var_os("APPIMAGE").is_some() { return Kind::AppImage; }
+    if std::path::Path::new("/usr/bin/dpkg").exists() { Kind::Deb } else if std::path::Path::new("/usr/bin/rpm").exists() { Kind::Rpm } else { Kind::AppImage }
+}
+fn yml_name() -> &'static str { if cfg!(windows) { "latest.yml" } else { "latest-linux.yml" } }
+
+/// latest.yml แบบง่าย (electron-builder): version / path / sha512 / files[0].size
+/// latest-linux.yml: เหมือนกัน (path = AppImage) + deb / debSha512 / debSize · rpm / rpmSha512 / rpmSize
+pub fn parse_yml_for(t: &str, k: Kind) -> Option<Rel> {
+    let get = |k: &str| t.lines().find_map(|l| l.trim_start_matches(['-', ' ']).strip_prefix(&format!("{k}:")).map(|v| v.trim().trim_matches(['\'', '"']).to_string()));
+    let (path, sha512, size) = if k.key().is_empty() {
+        (get("path").or_else(|| get("url"))?, get("sha512")?, get("size"))
+    } else {
+        (get(k.key())?, get(&format!("{}Sha512", k.key()))?, get(&format!("{}Size", k.key())))
+    };
+    if path.contains('/') || path.contains('\\') || path.contains("..") || !path.to_lowercase().ends_with(k.ext()) { return None; }
+    Some(Rel { version: get("version")?, path, sha512, size: size.and_then(|s| s.parse().ok()) })
+}
+#[allow(dead_code)]
+pub fn parse_yml(t: &str) -> Option<Rel> { parse_yml_for(t, Kind::Exe) }
 
 fn ver(v: &str) -> [u64; 3] {
     let mut o = [0; 3];
@@ -35,8 +57,8 @@ fn set(nx: &Nx, patch: Value) {
 
 async fn fetch_rel() -> Result<Rel, Error> {
     let b = api::base(false).await;
-    let t = nexia_core::download::client().get(format!("{b}/dl/latest.yml?t={}", crate::state::now_ms())).timeout(Duration::from_secs(15)).send().await?.text().await?;
-    parse_yml(&t).ok_or_else(|| Error::msg("latest.yml ไม่ถูกต้อง"))
+    let t = nexia_core::download::client().get(format!("{b}/dl/{}?t={}", yml_name(), crate::state::now_ms())).timeout(Duration::from_secs(15)).send().await?.text().await?;
+    parse_yml_for(&t, kind()).ok_or_else(|| Error::msg(format!("{} ไม่ถูกต้อง (ยังไม่มีตัวอัปเดตสำหรับเครื่องนี้)", yml_name())))
 }
 
 async fn check(nx: &Arc<Nx>) -> Result<(), Error> {
@@ -64,9 +86,13 @@ pub async fn check_now(nx: &Arc<Nx>) -> R {
     let cur = current(nx);
     let (mut latest, mut date, mut error) = (Value::Null, Value::Null, String::new());
     let b = api::base(true).await;
-    match async { nexia_core::download::client().get(format!("{b}/api/latest?t={}", crate::state::now_ms())).timeout(Duration::from_secs(15)).send().await?.error_for_status()?.json::<Value>().await }.await {
-        Ok(j) => { latest = j["version"].clone(); date = j["date"].clone(); }
-        Err(e) => error = format!("เช็กเวอร์ชันล่าสุดไม่ได้: {}", nexia_core::error::net_reason(&e)),
+    if cfg!(windows) {
+        match async { nexia_core::download::client().get(format!("{b}/api/latest?t={}", crate::state::now_ms())).timeout(Duration::from_secs(15)).send().await?.error_for_status()?.json::<Value>().await }.await {
+            Ok(j) => { latest = j["version"].clone(); date = j["date"].clone(); }
+            Err(e) => error = format!("เช็กเวอร์ชันล่าสุดไม่ได้: {}", nexia_core::error::net_reason(&e)),
+        }
+    } else {
+        match fetch_rel().await { Ok(r) => latest = json!(r.version), Err(e) => error = format!("เช็กเวอร์ชันล่าสุดไม่ได้: {}", e.message) }
     }
     if packaged() { if let Err(e) = check(nx).await { if error.is_empty() { error = e.message; } } }
     let nw = latest.as_str().map(|l| newer(l, &cur)).unwrap_or(false);
@@ -113,9 +139,19 @@ pub async fn download(nx: &Arc<Nx>) -> R {
 }
 
 /// ติดตั้งเงียบ (/S) แล้วเปิดแอปใหม่ — เกมที่เปิดอยู่ไม่โดนปิด
+/// Linux: AppImage = เขียนทับไฟล์เดิมแล้วเปิดใหม่ · deb/rpm = ขอสิทธิ์ (pkexec) ติดตั้ง ถ้าไม่ได้ก็เปิดด้วยตัวติดตั้งของระบบ
+/// เปิดตัวใหม่หลังตัวเก่าปิดแล้ว (รอ 1.5 วิ กัน single-instance ส่งกลับไปตัวเก่า)
+#[cfg(unix)]
+fn relaunch(exe: &std::path::Path) -> Result<(), String> {
+    std::process::Command::new("sh").args(["-c", "sleep 1.5; exec \"$0\" --force-run", &exe.to_string_lossy()])
+        .stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null())
+        .spawn().map(|_| ()).map_err(|e| e.to_string())
+}
+
 pub fn install(nx: &Arc<Nx>) -> R {
     let v = nx.upd.lock().unwrap()["version"].as_str().unwrap_or("").to_string();
-    let Some(f) = std::fs::read_dir(std::env::temp_dir().join("nexia-update")).ok().into_iter().flatten().flatten().map(|e| e.path()).find(|p| p.to_string_lossy().contains(&v) && p.extension().map(|e| e == "exe").unwrap_or(false)) else { return err("ยังไม่ได้โหลดตัวอัปเดต") };
+    let ext = kind().ext();
+    let Some(f) = std::fs::read_dir(std::env::temp_dir().join("nexia-update")).ok().into_iter().flatten().flatten().map(|e| e.path()).find(|p| p.to_string_lossy().contains(&v) && p.to_string_lossy().to_lowercase().ends_with(ext)) else { return err("ยังไม่ได้โหลดตัวอัปเดต") };
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -123,8 +159,32 @@ pub fn install(nx: &Arc<Nx>) -> R {
         let cmd = format!("\"\"{}\" /S --force-run\"", f.display());
         std::process::Command::new("cmd").arg("/C").raw_arg(cmd).creation_flags(0x0800_0000).spawn().map_err(|e| e.to_string())?;
     }
-    #[cfg(not(windows))]
-    let _ = f;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        match kind() {
+            Kind::AppImage => {
+                let target = std::env::var_os("APPIMAGE").map(PathBuf::from).ok_or("ไม่พบไฟล์ AppImage ที่เปิดอยู่")?;
+                let tmp = target.with_extension("new");
+                std::fs::copy(&f, &tmp).map_err(|e| format!("เขียนไฟล์อัปเดตไม่ได้ ({e}) — ย้าย AppImage ไปไว้โฟลเดอร์ที่เขียนได้ เช่น ~/Applications"))?;
+                std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
+                std::fs::rename(&tmp, &target).map_err(|e| e.to_string())?;
+                relaunch(&target)?;
+            }
+            k => {
+                let (tool, args): (&str, Vec<&str>) = if k == Kind::Deb { ("dpkg", vec!["-i"]) } else { ("rpm", vec!["-U", "--force"]) };
+                let ok = std::process::Command::new("pkexec").arg(tool).args(&args).arg(&f).status().map(|s| s.success()).unwrap_or(false);
+                if !ok {
+                    // ไม่มี pkexec / ผู้เล่นกดยกเลิก → เปิดไฟล์ด้วยตัวติดตั้งของระบบ (Software / Discover) ให้กดติดตั้งเอง
+                    use tauri_plugin_opener::OpenerExt;
+                    let _ = nx.app.opener().open_path(f.to_string_lossy(), None::<&str>);
+                    set(nx, json!({ "state": "available", "error": "เปิดตัวติดตั้งของระบบแล้ว — กดติดตั้งในหน้าต่างนั้น แล้วเปิด launcher ใหม่" }));
+                    return Ok(Value::Null);
+                }
+                if let Ok(me) = std::env::current_exe() { let _ = relaunch(&me); }
+            }
+        }
+    }
     nx.app.exit(0);
     Ok(Value::Null)
 }
@@ -138,5 +198,19 @@ mod tests {
         assert_eq!(parse_yml(t), Some(Rel { version: "2.1.0".into(), path: "Nexia-Launcher-Full-2.1.0.exe".into(), sha512: "abc==".into(), size: Some(1234) }));
         assert_eq!(parse_yml("version: 1\npath: ../evil.exe\nsha512: x"), None);
         assert!(newer("2.1.0", "2.0.9") && newer("2.10.0", "2.9.9") && !newer("2.0.1", "2.0.1") && !newer("2.0.0", "2.0.1-beta"));
+    }
+}
+
+#[cfg(test)]
+mod linux_yml {
+    use super::*;
+    #[test]
+    fn linux_kinds() {
+        let t = "version: 2.2.0\nfiles:\n  - url: Nexia-Launcher-2.2.0-x86_64.AppImage\n    sha512: AAA\n    size: 99\npath: Nexia-Launcher-2.2.0-x86_64.AppImage\nsha512: AAA\ndeb: Nexia-Launcher-2.2.0-amd64.deb\ndebSha512: BBB\ndebSize: 5\nrpm: Nexia-Launcher-2.2.0.x86_64.rpm\nrpmSha512: CCC\nrpmSize: 6\n";
+        let a = parse_yml_for(t, Kind::AppImage).unwrap(); assert_eq!(a.path, "Nexia-Launcher-2.2.0-x86_64.AppImage"); assert_eq!(a.sha512, "AAA");
+        let d = parse_yml_for(t, Kind::Deb).unwrap(); assert_eq!(d.sha512, "BBB"); assert_eq!(d.size, Some(5));
+        assert_eq!(parse_yml_for(t, Kind::Rpm).unwrap().sha512, "CCC");
+        assert!(parse_yml_for(t, Kind::Exe).is_none());
+        assert!(parse_yml_for("version: 1\ndeb: ../x.deb\ndebSha512: x", Kind::Deb).is_none());
     }
 }

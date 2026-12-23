@@ -78,3 +78,67 @@ jobs:
           Get-ChildItem dist -File -Filter *.exe | ForEach-Object { Put $_.FullName "_rel/$($_.Name)" 'application/octet-stream' }
           Put "dist\latest.yml" "_rel/latest.yml" 'text/yaml'
           Write-Host "เสร็จ — ตัวติดตั้ง: $env:API/dl/"
+
+  # ---------------- Linux (AppImage / .deb / .rpm) ----------------
+  linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: ติดตั้งไลบรารีที่ Tauri ต้องใช้
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libssl-dev xvfb jq rpm file
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+          key: linux
+      - name: Build (AppImage + deb + rpm)
+        working-directory: rust/nexia-app
+        run: npx --yes @tauri-apps/cli@2 build
+      - name: ทดสอบตัวเองก่อนปล่อย (ไม่ผ่าน = ไม่อัปโหลด)
+        run: |
+          export HOME="$RUNNER_TEMP/st"; mkdir -p "$HOME"
+          export NEXIA_SELFTEST="$RUNNER_TEMP/selftest.json"
+          timeout 240 xvfb-run -a -s "-screen 0 1366x820x24" rust/target/release/nexia-launcher || true
+          echo "ผ่าน $(jq '.pass|length' "$NEXIA_SELFTEST") · ไม่ผ่าน $(jq '.fail|length' "$NEXIA_SELFTEST")"
+          jq -r '.fail[]' "$NEXIA_SELFTEST"
+          test "$(jq '.fail|length' "$NEXIA_SELFTEST")" = 0
+      - name: เตรียมไฟล์ปล่อย + latest-linux.yml
+        run: |
+          set -e
+          v=$(jq -r .version package.json)
+          mkdir -p dist
+          cp rust/target/release/bundle/appimage/*.AppImage "dist/Nexia-Launcher-$v-x86_64.AppImage"
+          cp rust/target/release/bundle/deb/*.deb "dist/Nexia-Launcher-$v-amd64.deb"
+          cp rust/target/release/bundle/rpm/*.rpm "dist/Nexia-Launcher-$v-x86_64.rpm"
+          sha() { openssl dgst -sha512 -binary "$1" | base64 -w0; }
+          sz() { stat -c %s "$1"; }
+          A="Nexia-Launcher-$v-x86_64.AppImage"; D="Nexia-Launcher-$v-amd64.deb"; R="Nexia-Launcher-$v-x86_64.rpm"
+          ls -la dist
+          # เซิร์ฟเวอร์รับไฟล์ละไม่เกิน 95MB — ใหญ่กว่านั้นไม่อัป AppImage (ยังมี .deb / .rpm)
+          if [ "$(sz dist/$A)" -gt 99000000 ]; then echo "::warning::AppImage ใหญ่เกิน 95MB — ข้าม"; rm "dist/$A"; fi
+          {
+            echo "version: $v"
+            echo "files:"
+            [ -f "dist/$A" ] && printf '  - url: %s\n    sha512: %s\n    size: %s\n' "$A" "$(sha dist/$A)" "$(sz dist/$A)"
+            printf '  - url: %s\n    sha512: %s\n    size: %s\n' "$D" "$(sha dist/$D)" "$(sz dist/$D)"
+            [ -f "dist/$A" ] && printf 'path: %s\nsha512: %s\nsize: %s\n' "$A" "$(sha dist/$A)" "$(sz dist/$A)"
+            printf 'deb: %s\ndebSha512: %s\ndebSize: %s\n' "$D" "$(sha dist/$D)" "$(sz dist/$D)"
+            printf 'rpm: %s\nrpmSha512: %s\nrpmSize: %s\n' "$R" "$(sha dist/$R)" "$(sz dist/$R)"
+            echo "releaseDate: '$(date -u +%Y-%m-%dT%H:%M:%S.000Z)'"
+          } > dist/latest-linux.yml
+          cat dist/latest-linux.yml
+      - name: อัปขึ้น Cloudflare (latest-linux.yml ทีหลังสุด)
+        env:
+          API: https://nexia-launcher-api.zxzzdea.workers.dev
+          TOKEN: ${{ secrets.ADMIN_TOKEN }}
+        run: |
+          set -e
+          test -n "$TOKEN" || { echo "ยังไม่ได้ตั้ง secret ADMIN_TOKEN"; exit 1; }
+          put() { echo "↑ $2"; curl -sS -f -X PUT "$API/api/admin/put?path=$2" -H "Authorization: Bearer $TOKEN" -H "Content-Type: $3" --data-binary "@$1"; echo; }
+          for f in dist/*.AppImage dist/*.deb dist/*.rpm; do [ -f "$f" ] && put "$f" "_rel/$(basename "$f")" application/octet-stream; done
+          put dist/latest-linux.yml _rel/latest-linux.yml text/yaml
+          echo "เสร็จ — $API/dl/latest-linux.yml"

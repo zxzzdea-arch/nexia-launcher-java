@@ -1,0 +1,56 @@
+name: Nexia App (Linux)
+# build ตัว Linux (AppImage / .deb / .rpm) → ทดสอบตัวเองในหน้าจอจำลอง (Xvfb) — ยังไม่ปล่อยให้ผู้เล่น (ไฟล์อยู่ใน Artifacts)
+# ปล่อยจริงพร้อมตัว Windows ด้วย "Build Nexia Launcher"
+on:
+  workflow_dispatch:
+  push:
+    paths: ['rust/**', 'src/renderer/**', 'src/preload.js', 'package.json', '.github/workflows/linux.yml']
+
+jobs:
+  linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: ติดตั้งไลบรารีที่ Tauri ต้องใช้
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libssl-dev xvfb jq rpm file
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+          key: linux
+      - name: ทดสอบโค้ด (cargo test)
+        working-directory: rust
+        run: cargo test --workspace
+      - name: Build (AppImage + deb + rpm)
+        working-directory: rust/nexia-app
+        run: npx --yes @tauri-apps/cli@2 build
+      - name: หาไฟล์ที่ได้
+        run: |
+          ls -la rust/target/release/bundle/appimage rust/target/release/bundle/deb rust/target/release/bundle/rpm
+          du -h rust/target/release/bundle/*/*.{AppImage,deb,rpm}
+      - name: ทดสอบตัวเอง (หน้าจอจำลอง)
+        run: |
+          export HOME="$RUNNER_TEMP/home1"; mkdir -p "$HOME"
+          export NEXIA_SELFTEST="$RUNNER_TEMP/selftest.json"
+          timeout 240 xvfb-run -a -s "-screen 0 1366x820x24" rust/target/release/nexia-launcher || true
+          cat "$NEXIA_SELFTEST"
+          echo "ผ่าน $(jq '.pass|length' "$NEXIA_SELFTEST") · ไม่ผ่าน $(jq '.fail|length' "$NEXIA_SELFTEST")"
+          test "$(jq '.fail|length' "$NEXIA_SELFTEST")" = 0
+      - name: ทดสอบ AppImage ที่ได้ (เปิดได้จริง)
+        run: |
+          export HOME="$RUNNER_TEMP/home2"; mkdir -p "$HOME"
+          export NEXIA_SELFTEST="$RUNNER_TEMP/selftest2.json"
+          A=$(ls rust/target/release/bundle/appimage/*.AppImage | head -1); chmod +x "$A"
+          APPIMAGE_EXTRACT_AND_RUN=1 timeout 240 xvfb-run -a -s "-screen 0 1366x820x24" "$A" || true
+          test "$(jq '.fail|length' "$NEXIA_SELFTEST")" = 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nexia-launcher-linux
+          path: |
+            rust/target/release/bundle/appimage/*.AppImage
+            rust/target/release/bundle/deb/*.deb
+            rust/target/release/bundle/rpm/*.rpm

@@ -21,6 +21,8 @@
     const s = await N.getSettings();
     ok('settings: บันทึกได้', s.tone === 'light' && s.defaultRam === 3072, s);
     await N.setSettings({ tone: 'dark', defaultRam: 0 });
+    ok('settings: ทำงานเบื้องหลัง = เปิดเป็นค่าเริ่มต้น', s.background === true && !!document.getElementById('sBg'));
+    ok('ปุ่มออกจากโปรแกรม', !!document.getElementById('quitBtn') && typeof document.getElementById('quitBtn').onclick === 'function');
   });
   await t('account', async () => { const a = await N.account(); ok('account: ยังไม่ล็อกอิน', a && a.current === null, a); });
   await t('list', async () => { try { await N.list(); ok('instances:list ต้องขอบัญชี', false); } catch (e) { ok('instances:list ไม่มีบัญชี → NO_ACCOUNT', /NO_ACCOUNT/.test(e.message), e.message); } });

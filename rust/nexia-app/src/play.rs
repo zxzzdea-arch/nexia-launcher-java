@@ -1,4 +1,5 @@
 //! รายการ instance, กดเล่น, ดูเกมที่เปิด, จัดการมอด, ซ่อมมอด
+use crate::background;
 use crate::state::{asset_of, err, now_ms, Game, Nx, UiReporter, R};
 use nexia_core::game::{self, Auth, InstanceSpec, LaunchOpts};
 use nexia_core::report::Ctx;
@@ -110,6 +111,7 @@ pub async fn play(nx: &Arc<Nx>, id: String) -> R {
         Ok(()) => Ok(Value::Null),
         Err(m) => {
             if !nx.games.lock().unwrap().contains_key(&id) { vault::wipe(&paths::instance_dir(&id)); }
+            background::reveal(nx); // กด X ระหว่างเตรียมเกมแล้วเปิดไม่ได้ → ต้องเห็นว่าเพราะอะไร
             if ctx.cancelled() || m == "CANCELLED" { nx.log("ยกเลิกแล้ว", "warn", Some(&id)); return err("CANCELLED"); }
             if m == "LOGIN_REQUIRED" { return err(m); }
             let m = av_tag(m);
@@ -204,7 +206,8 @@ fn secret(l: &str) -> bool { let x = l.to_lowercase(); x.contains("accesstoken")
 fn attach(nx: &Arc<Nx>, id: &str, mut child: tokio::process::Child, game_dir: PathBuf, st: &Value) {
     use tokio::io::AsyncBufReadExt;
     let since = now_ms();
-    nx.games.lock().unwrap().insert(id.to_string(), Game { pid: child.id().unwrap_or(0), since });
+    let pid = child.id().unwrap_or(0);
+    nx.games.lock().unwrap().insert(id.to_string(), Game { pid, since });
     if !custom::is_custom(id) { let mut s = state::read(id); s.last_played = Some(since); let _ = state::write(id, &s); }
     let tail = Arc::new(std::sync::Mutex::new(std::collections::VecDeque::<String>::new()));
     let hidden = Arc::new(AtomicBool::new(custom::is_custom(id)));
@@ -244,14 +247,17 @@ fn attach(nx: &Arc<Nx>, id: &str, mut child: tokio::process::Child, game_dir: Pa
             if c.report.is_none() { let t: Vec<String> = tail.lock().unwrap().iter().cloned().collect(); for l in t.iter().skip(t.len().saturating_sub(25)) { nx2.log(format!("  {}", l.chars().take(300).collect::<String>()), "warn", Some(&id2)); } }
             nx2.send("game:crash", json!({ "id": id2, "code": code, "description": c.description.unwrap_or_default(), "report": c.report.unwrap_or_default() }));
             if let Some(w) = nx2.app.get_webview_window("main") { if w.is_minimized().unwrap_or(false) { let _ = w.unminimize(); } }
+            background::reveal(&nx2);
         }
         nx2.set_playing(None);
+        background::game_ended(&nx2);
     });
     nx.set_playing(Some(id));
+    background::brand::start(nx, id, pid);
     nx.log("✓ เปิด Minecraft แล้ว — Forge โหลดมอดอาจใช้เวลา 1-3 นาที", "ok", Some(id));
     if st["minimizeOnPlay"].as_bool().unwrap_or(true) {
         let app = nx.app.clone();
-        tauri::async_runtime::spawn(async move { tokio::time::sleep(Duration::from_millis(2500)).await; if let Some(w) = app.get_webview_window("main") { let _ = w.minimize(); } });
+        tauri::async_runtime::spawn(async move { tokio::time::sleep(Duration::from_millis(2500)).await; if background::is_hidden() { return; } if let Some(w) = app.get_webview_window("main") { let _ = w.minimize(); } });
     }
 }
 

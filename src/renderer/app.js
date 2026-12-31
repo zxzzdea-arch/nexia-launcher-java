@@ -1054,6 +1054,7 @@ function renderSettings() {
   setupRange($('sRam'), $('sRamNum'), 0, max, S.settings.defaultRam || 0);
   $('sArgs').value = S.settings.javaArgs || ''; renderJavaSettings();
   $('sMin').checked = S.settings.minimizeOnPlay !== false;
+  $('sBg').checked = S.settings.background !== false;
   $('sDiscord').checked = S.settings.discordRpc !== false;
   $('sDiscordNote').textContent = S.sys.discordReady ? 'ต้องเปิดแอป Discord บนคอมไว้ · เพื่อน ๆ จะเห็นว่ากำลังเล่น instance ไหน' : 'ยังไม่ได้ใส่ Discord Application ID ใน config.js (ติดต่อผู้พัฒนา)';
   $('sDiscord').disabled = !S.sys.discordReady;
@@ -1574,9 +1575,17 @@ setTimeout(() => loadNews(false), 2500);
 setInterval(() => loadNews(false), 3 * 60e3);
 window.addEventListener('focus', () => loadNews(false));
 
+$('quitBtn').onclick = async () => {
+  const busy = S.playing && find(S.playing);
+  if (busy) {
+    const ok = await ask({ title: 'ออกจาก Nexia?', msg: IS_LINUX ? 'เกมยังเล่นต่อได้ตามปกติ' : 'เกมยังเล่นต่อได้ แต่ชื่อและโลโก้บนหน้าต่างเกมจะกลับเป็น Minecraft', ok: 'ออกจากโปรแกรม', danger: true, icon: 'i-power' });
+    if (!ok) return;
+  }
+  nexia.win('quit');
+};
 $('sLogout').onclick = async () => { await nexia.logout(); S.data = { instances: [] }; S.current = null; await refreshAccounts(); showLogin(); };
 $('sSave').onclick = async () => {
-  const patch = { defaultRam: Number($('sRam').value), javaPath: $('sJavaSel').value, javaArgs: $('sArgs').value.trim(), minimizeOnPlay: $('sMin').checked, discordRpc: $('sDiscord').checked };
+  const patch = { defaultRam: Number($('sRam').value), javaPath: $('sJavaSel').value, javaArgs: $('sArgs').value.trim(), minimizeOnPlay: $('sMin').checked, background: $('sBg').checked, discordRpc: $('sDiscord').checked };
   await nexia.setSettings(patch); Object.assign(S.settings, patch);
   S.data.instances.forEach((i) => (i.ram = S.settings.ramOverrides[i.id] || patch.defaultRam || i.ram_mb));
   toast('บันทึกการตั้งค่าแล้ว');

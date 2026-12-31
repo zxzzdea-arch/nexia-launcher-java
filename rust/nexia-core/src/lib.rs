@@ -11,6 +11,7 @@ pub mod download;
 pub mod error;
 pub mod fetch;
 pub mod game;
+pub mod gamewin;
 pub mod java;
 pub mod keys;
 pub mod paths;

@@ -1023,3 +1023,6 @@ html[data-layout=top] main,html[data-layout=top] #views,html[data-layout=top] .v
 
 /* Linux: ไม่มี Windows Defender */
 html[data-os=linux] #avGo,html[data-os=linux] .winOnly{display:none!important}
+
+/* 2.3.0: ปุ่มออกจากโปรแกรม */
+.quitBtn:hover{color:#ff6b6b}

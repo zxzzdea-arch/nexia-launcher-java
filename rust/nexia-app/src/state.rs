@@ -24,7 +24,7 @@ pub struct PState {
     pub insts: HashMap<String, Value>,
 }
 
-#[allow(dead_code)]
+#[allow(dead_code)] // since: ไว้ดูตอน debug
 pub struct Game { pub pid: u32, pub since: u64 }
 
 pub struct Nx {
@@ -221,13 +221,13 @@ pub fn kill_tree(pid: u32) {
 }
 
 /// command line ของ java ทุกตัวที่เปิดอยู่ (ไว้ดูว่าเกมของ instance ไหนเปิด)
-pub fn java_cmdlines() -> Vec<String> {
+pub fn java_cmdlines() -> Vec<(u32, String)> {
     use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
     let mut s = System::new();
     s.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing().with_cmd(UpdateKind::Always));
-    s.processes().values()
-        .filter(|p| { let n = p.name().to_string_lossy().to_lowercase(); n == "javaw.exe" || n == "java.exe" || n == "java" })
-        .map(|p| p.cmd().iter().map(|x| x.to_string_lossy()).collect::<Vec<_>>().join(" ").to_lowercase().replace('/', "\\"))
+    s.processes().iter()
+        .filter(|(_, p)| { let n = p.name().to_string_lossy().to_lowercase(); n == "javaw.exe" || n == "java.exe" || n == "java" })
+        .map(|(id, p)| (id.as_u32(), p.cmd().iter().map(|x| x.to_string_lossy()).collect::<Vec<_>>().join(" ").to_lowercase().replace('/', "\\")))
         .collect()
 }
 
@@ -237,7 +237,7 @@ pub fn start_background(nx: Arc<Nx>) {
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(Duration::from_secs(3)).await;
         let running = tokio::task::spawn_blocking(java_cmdlines).await.unwrap_or_default();
-        if running.iter().any(|l| l.contains(".nexia")) { return; }
+        if running.iter().any(|(_, l)| l.contains(".nexia")) { return; }
         for e in std::fs::read_dir(paths::instances_dir()).into_iter().flatten().flatten() { vault::wipe(&e.path()); }
         let _ = n2;
     });
@@ -247,12 +247,15 @@ pub fn start_background(nx: Arc<Nx>) {
             if !nx.games.lock().unwrap().is_empty() { continue; }
             let lines = tokio::task::spawn_blocking(java_cmdlines).await.unwrap_or_default();
             let ids: Vec<String> = nx.p.lock().unwrap().insts.keys().cloned().collect();
-            let found = ids.into_iter().find(|id| { let d = norm(&paths::instance_dir(id)); lines.iter().any(|l| l.contains(&d)) });
+            let hit = ids.into_iter().find_map(|id| { let d = norm(&paths::instance_dir(&id)); lines.iter().find(|(_, l)| l.contains(&d)).map(|(pid, _)| (id, *pid)) });
+            let (found, pid) = match hit { Some((i, p)) => (Some(i), p), None => (None, 0) };
             let cur = nx.p.lock().unwrap().playing.as_ref().map(|x| x.0.clone());
             if found != cur {
                 let name = found.as_ref().and_then(|f| nx.p.lock().unwrap().insts.get(f).and_then(|i| i["name"].as_str().map(String::from)));
                 if let Some(f) = &found { nx.log(format!("เกมเปิดแล้ว: {}", name.unwrap_or_default()), "ok", Some(f)); } else if let Some(c) = &cur { nx.log("เกมปิดแล้ว", "info", Some(c)); }
                 nx.set_playing(found.as_deref());
+                // เกมเปิดค้างไว้ก่อนเปิด launcher (หรือเพิ่งปิด) → คุมชื่อ/ไอคอนต่อให้ด้วย
+                match &found { Some(f) => crate::background::brand::start(&nx, f, pid), None => crate::background::game_ended(&nx) }
             }
         }
     });

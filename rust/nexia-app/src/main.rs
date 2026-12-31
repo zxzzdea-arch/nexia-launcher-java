@@ -2,6 +2,7 @@
 //! หน้าจอเรียก window.nexia.xxx() → shim ส่งเป็น call("ช่อง", [args]) → dispatch() ที่นี่ (ชื่อช่องเดียวกับ Electron)
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod background;
 mod extra;
 mod play;
 mod state;
@@ -53,6 +54,7 @@ async fn dispatch(nx: &Arc<Nx>, ch: &str, args: &[Value]) -> R {
                 "min" => { let _ = w.minimize(); }
                 "max" => { if w.is_maximized().unwrap_or(false) { let _ = w.unmaximize(); } else { let _ = w.maximize(); } }
                 "close" => { let _ = w.close(); }
+                "quit" => { app.exit(0); }
                 _ => {}
             }
             ok()
@@ -311,7 +313,7 @@ fn open_dir(app: &AppHandle, d: PathBuf) -> R {
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
-            if let Some(w) = app.get_webview_window("main") { let _ = w.unminimize(); let _ = w.show(); let _ = w.set_focus(); }
+            background::show(app);
             app.state::<Arc<Nx>>().offer_packs(&argv);
         }))
         .plugin(tauri_plugin_dialog::init())
@@ -323,9 +325,12 @@ fn main() {
             let nx = tauri::async_runtime::block_on(async { Nx::new(h.clone(), DISCORD_CLIENT_ID) });
             app.manage(nx.clone());
             let w = app.get_webview_window("main").unwrap();
+            #[cfg(windows)]
+            if let Err(e) = background::tray::build(&h) { nx.log(format!("สร้างไอคอนข้างนาฬิกาไม่ได้: {e}"), "warn", None); }
             {
                 let (nx, w2) = (nx.clone(), w.clone());
                 w.on_window_event(move |e| {
+                    if let tauri::WindowEvent::CloseRequested { api, .. } = e { if background::on_close(&nx) { api.prevent_close(); } }
                     if let tauri::WindowEvent::Resized(_) = e {
                         let m = w2.is_maximized().unwrap_or(false);
                         if nx.maximized.swap(m, std::sync::atomic::Ordering::Relaxed) != m { nx.send("maximized", json!(m)); }
@@ -360,7 +365,7 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("เปิด Nexia Launcher ไม่ได้")
         .run(|app, e| {
-            if let tauri::RunEvent::Exit = e { app.state::<Arc<Nx>>().presence.set_enabled(false); }
+            if let tauri::RunEvent::Exit = e { background::brand::stop(); app.state::<Arc<Nx>>().presence.set_enabled(false); }
         });
 }
 

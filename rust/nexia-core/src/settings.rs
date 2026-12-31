@@ -5,7 +5,7 @@ use serde_json::{json, Map, Value};
 use std::path::PathBuf;
 
 pub fn defaults() -> Value {
-    json!({ "defaultRam": 0, "ramOverrides": {}, "javaPath": "", "minimizeOnPlay": true, "javaArgs": "", "discordRpc": true,
+    json!({ "defaultRam": 0, "ramOverrides": {}, "javaPath": "", "minimizeOnPlay": true, "background": true, "javaArgs": "", "discordRpc": true,
             "disabledMods": {}, "javaOverrides": {}, "lang": "th", "accent": "#ffffff", "tone": "dark",
             "layout": "rail", "motion": "auto" })
 }

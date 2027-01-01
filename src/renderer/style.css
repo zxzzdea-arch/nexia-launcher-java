@@ -879,7 +879,6 @@ html[data-layout=top] .railInk{left:0;top:0;height:2px;border-radius:2px;width:c
 html[data-layout=top] main{padding-top:84px}
 html[data-layout=top] #views.onStage{padding-top:0}
 html[data-layout=top] .stage .back{top:68px}
-html[data-layout=top] .titlebar.solid{background:color-mix(in srgb,var(--bg) 82%,transparent);backdrop-filter:blur(18px);box-shadow:0 1px 0 var(--line)}
 html[data-layout=top] .drag{padding-left:0}
 @media (max-width:1120px){html[data-layout=top] .railBtn::after{display:none}html[data-layout=top] .railBtn{padding:0 10px}}
 
@@ -956,7 +955,8 @@ html[data-layout=dock] #railInst,html[data-layout=dock] #railCustom{padding:24px
 /* แถบบน: แถบเมนูอยู่บนสุดเอง (ลากหน้าต่างได้ตรงที่ว่าง) ไม่ให้แถบชื่อหน้าต่างทับ */
 html[data-layout=top] .titlebar,html[data-layout=top] .titlebar.solid{background:none;box-shadow:none;backdrop-filter:none;pointer-events:none}
 html[data-layout=top] .titlebar .tb{pointer-events:auto}
-html[data-layout=top] .rail{right:0;padding-right:150px;background:color-mix(in srgb,var(--bg) 84%,transparent);backdrop-filter:blur(18px) saturate(1.4);border-bottom:1px solid var(--line)}
+/* 2.3.1: ไม่เบลอภาพข้างหลัง — แถบเต็มความกว้างทับภาพ/วิดีโอที่ขยับตลอด ทำให้ต้องเบลอใหม่ทุกเฟรมจนแลค */
+html[data-layout=top] .rail{right:0;padding-right:150px;background:color-mix(in srgb,var(--bg) 95%,transparent);border-bottom:1px solid var(--line)}
 html[data-layout=top] .rail.scrolled{box-shadow:0 8px 24px -12px rgba(0,0,0,.6)}
 /* Dock: แถบชื่อหน้าต่างไม่บังปุ่มด้านบนของหน้า */
 html[data-layout=dock] .titlebar.solid{background:color-mix(in srgb,var(--bg) 70%,transparent);backdrop-filter:blur(14px)}

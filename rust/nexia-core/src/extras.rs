@@ -1,5 +1,5 @@
 //! คลังของเสริมจาก Modrinth — ผู้เล่นลงมอด / shader / resource pack เพิ่มเองได้ต่อ instance
-//! instance เซิร์ฟ: มอดเสริมเก็บใน .nexia-extras/mods แล้วก๊อปลง mods/ ตอนกดเล่น · instance Custom: ลง mods/ ตรง ๆ
+//! instance เซิร์ฟ: มอดเสริมเก็บใน .nexia-extras/mods แล้วก๊อปลง mods/ (ชื่อจริง) ตอนกดเล่น · instance Custom: ลง mods/ ตรง ๆ
 use crate::download::{client, download, Cipher, Opts};
 use crate::fetch::{read_json, write_json};
 use crate::{api, crypto, vault, Error, Result};
@@ -216,6 +216,7 @@ pub fn set_enabled(g: &Path, project: &str, on: bool) -> Result<()> {
         if let Err(e) = r { if busy(&e) { return Err(Error::msg("ไฟล์นี้เกมใช้อยู่ — ปิดใช้งานในเกมก่อน (ตั้งค่า → Shader/Resource Packs) แล้วลองใหม่")); } }
     }
     x.enabled = on;
+    if !on { let x = x.clone(); unplace(g, &x); }
     write_list(g, &list)
 }
 
@@ -226,6 +227,8 @@ pub fn remove(g: &Path, project: &str) -> Result<()> {
     for p in [f.clone(), disabled(&f)] {
         if let Err(e) = std::fs::remove_file(&p) { if busy(&e) { return Err(Error::msg("ไฟล์นี้เกมใช้อยู่ — ปิดใช้งานในเกมก่อนแล้วค่อยลบ")); } }
     }
+    unplace(g, x);
+    let project = project.to_string();
     write_list(g, &list.into_iter().filter(|i| i.project != project).collect::<Vec<_>>())
 }
 
@@ -301,15 +304,47 @@ pub fn state(g: &Path, admin_paths: &[String]) -> (Vec<Item>, Vec<String>) {
     (list, loose)
 }
 
-/// ตอนกดเล่น (instance เซิร์ฟ): ก๊อปมอดเสริมที่เปิดอยู่ลง mods/ ด้วยชื่อสุ่ม
+// มอดเสริมที่ก๊อปลง mods/ ไว้: { ชื่อไฟล์: sha1 } — รู้ว่าไฟล์ไหนเป็นของเรา จะได้ไม่ลบมอดของแอดมิน/ที่ผู้เล่นวางเอง
+type Placed = std::collections::BTreeMap<String, String>;
+fn placed_file(g: &Path) -> PathBuf { extras_dir(g).join("placed.json") }
+fn read_placed(g: &Path) -> Placed { read_json(&placed_file(g)).and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default() }
+fn sha1_of(p: &Path) -> Option<String> { std::fs::read(p).ok().map(|b| crypto::sha1_hex(&b)) }
+fn take_back(g: &Path, name: &str, sha1: &str) { let p = g.join("mods").join(name); if safe_name(name) && sha1_of(&p).as_deref() == Some(sha1) { let _ = std::fs::remove_file(p); } }
+
+/// เอามอดเสริมตัวนี้ออกจาก mods/ (ตอนลบ/ปิดในคลังเสริม)
+fn unplace(g: &Path, x: &Item) {
+    if x.kind != "mod" || is_custom_dir(g) { return; }
+    let mut pl = read_placed(g);
+    let names: Vec<String> = pl.iter().filter(|(n, s)| **s == x.sha1 || **n == x.file).map(|(n, _)| n.clone()).collect();
+    for n in &names { if let Some(s) = pl.remove(n) { take_back(g, n, &s); } }
+    if !names.is_empty() { let _ = write_json(&placed_file(g), &serde_json::to_value(pl).unwrap_or_default()); }
+}
+
+/// ตอนกดเล่น (instance เซิร์ฟ): มอดเสริมที่เปิดอยู่ไปอยู่ใน mods/ ด้วยชื่อจริง · ตัวที่เลิกใช้เอาออก
 pub fn materialize(g: &Path, log: &dyn Fn(&str)) -> Result<Vec<String>> {
     let dir = g.join("mods");
     std::fs::create_dir_all(&dir)?;
-    let mut names = vec![];
+    let old = read_placed(g);
+    let mut now = Placed::new();
+    let mut want = vec![];
     for x in read_list(g).into_iter().filter(|x| x.kind == "mod" && x.enabled) {
-        let name = format!("zz-extra-{}.jar", hex::encode(rand::random::<[u8; 8]>()));
-        match std::fs::copy(file_of(g, &x), dir.join(&name)) { Ok(_) => names.push(name), Err(_) => log(&format!("⚠ ไม่พบไฟล์มอดเสริม {} — ลองลงใหม่ในคลังเสริม", x.title)) }
+        match sha1_of(&file_of(g, &x)) { Some(s) => want.push((x, s)), None => log(&format!("⚠ ไม่พบไฟล์มอดเสริม {} — ลองลงใหม่ในคลังเสริม", x.title)) }
     }
+    for (n, s) in &old { if !want.iter().any(|(_, w)| w == s) { take_back(g, n, s); } }
+    let mut names = vec![];
+    for (x, s) in want {
+        // วางไว้แล้วตั้งแต่รอบก่อน
+        if let Some((n, _)) = old.iter().find(|(n, o)| **o == s && sha1_of(&dir.join(n)).as_deref() == Some(s.as_str())) { now.insert(n.clone(), s); names.push(n.clone()); continue; }
+        let mut name = x.file.clone();
+        if dir.join(&name).exists() {
+            if sha1_of(&dir.join(&name)).as_deref() == Some(s.as_str()) { names.push(name); continue; } // มีไฟล์เดียวกันอยู่แล้ว (ไม่ใช่ของเรา)
+            name = format!("extra-{}", x.file);
+        }
+        std::fs::copy(file_of(g, &x), dir.join(&name))?;
+        now.insert(name.clone(), s);
+        names.push(name);
+    }
+    if now != old { write_json(&placed_file(g), &serde_json::to_value(&now)?)?; }
     Ok(names)
 }
 
@@ -387,7 +422,20 @@ mod local_tests {
         assert_eq!(rp.kind, "resourcepack");
         assert!(add_local(&g, "junk.zip", &zip_of(&[("a.txt", "x")]), &[]).is_err());
         assert_eq!(read_list(&g).len(), 3);
+        // instance เซิร์ฟ: ไปอยู่ใน mods/ ด้วยชื่อจริง · ไฟล์ชื่อชนกับของแอดมิน/ผู้เล่น = ไม่ทับ
+        std::fs::create_dir_all(g.join("mods")).unwrap();
+        std::fs::write(g.join("mods/mine.jar"), b"own").unwrap();
+        assert_eq!(materialize(&g, &|_| {}).unwrap(), vec!["cool-1.0.jar"]);
+        assert_eq!(materialize(&g, &|_| {}).unwrap(), vec!["cool-1.0.jar"], "รอบสองใช้ไฟล์เดิม");
+        set_enabled(&g, &x.project, false).unwrap();
+        assert!(!g.join("mods/cool-1.0.jar").exists(), "ปิดแล้วต้องออกจาก mods");
+        set_enabled(&g, &x.project, true).unwrap();
+        std::fs::write(g.join("mods/cool-1.0.jar"), b"admin file").unwrap();
+        assert_eq!(materialize(&g, &|_| {}).unwrap(), vec!["extra-cool-1.0.jar"]);
         remove(&g, &x.project).unwrap();
+        assert!(!g.join("mods/extra-cool-1.0.jar").exists());
+        assert_eq!(std::fs::read(g.join("mods/cool-1.0.jar")).unwrap(), b"admin file");
+        assert!(g.join("mods/mine.jar").exists());
         assert!(!g.join(".nexia-extras/mods/cool-1.0.jar").exists());
         let _ = std::fs::remove_dir_all(&g);
     }

@@ -16,7 +16,6 @@ fn main() {
         "statew" => { let mut s = state::read(&a[1]); s.version = 99; state::write(&a[1], &s).unwrap(); println!("ok"); }
         "pad" => { zipmark::pad_zip(Path::new(&a[1]), a.get(2).map(|s| s.as_str())).unwrap(); println!("ok"); }
         "modinfo" => println!("{:?}", vault::mod_info(&std::fs::read(&a[1]).unwrap())),
-        "materialize" => { let r = vault::materialize(&a[1], Path::new(&a[2]), &a[3..].to_vec(), None, |_, _| {}).unwrap(); println!("{:?}", r); }
         _ => panic!("?"),
     }
 }

@@ -238,7 +238,7 @@
   <section id="tab-leak" class="hide">
     <div class="card">
       <h2>เช็กว่ามอดที่หลุดเป็นของใคร</h2>
-      <div class="muted small" style="margin-bottom:12px">ทุกครั้งที่ผู้เล่นเปิดเกม launcher ฝังลายน้ำที่เซิร์ฟเวอร์เซ็นไว้ (ชื่อ + UUID + instance + เวลา) ลงไฟล์มอดทุกตัว ถ้าเจอไฟล์ .jar ของเซิร์ฟหลุดไปที่ไหน เอามาวางตรงนี้ ระบบจะบอกว่าหลุดจากเครื่องใคร · ผู้เล่นปลอมลายน้ำของคนอื่นไม่ได้</div>
+      <div class="muted small" style="margin-bottom:12px">ใช้ได้กับไฟล์จาก Nexia 2.3.0 ลงไป (ตั้งแต่ 2.3.1 มอดไม่เข้ารหัสและไม่ฝังลายน้ำแล้ว) · รุ่นก่อนหน้านั้น launcher ฝังลายน้ำที่เซิร์ฟเวอร์เซ็นไว้ (ชื่อ + UUID + instance + เวลา) ลงไฟล์มอดทุกตัว ถ้าเจอไฟล์ .jar ของเซิร์ฟหลุดไปที่ไหน เอามาวางตรงนี้ ระบบจะบอกว่าหลุดจากเครื่องใคร · ผู้เล่นปลอมลายน้ำของคนอื่นไม่ได้</div>
       <label class="btn ghost up">เลือกไฟล์ .jar ที่หลุด<input type="file" id="leakFile" accept=".jar,.zip,application/java-archive,application/zip" hidden></label>
       <div id="leakOut" style="margin-top:14px"></div>
     </div>
@@ -484,7 +484,7 @@ $('leakFile').onchange = guard(async () => {
   out.innerHTML = `<div class="muted">กำลังตรวจ ${esc(f.name)}…</div>`;
   try {
     const r = await api('/leak-check', { method: 'POST', body: f, headers: { 'Content-Type': 'application/octet-stream' } });
-    if (!r.found.length) { out.innerHTML = `<div class="muted"><b>${esc(f.name)}</b>: ไม่พบลายน้ำ — ไฟล์นี้อาจไม่ได้มาจาก launcher (เช่น โหลดจากเว็บมอดโดยตรง) หรือถูกแตกแล้วบีบใหม่จนลายน้ำหาย</div>`; return; }
+    if (!r.found.length) { out.innerHTML = `<div class="muted"><b>${esc(f.name)}</b>: ไม่พบลายน้ำ — ไฟล์นี้อาจมาจาก Nexia 2.3.1 ขึ้นไป (ไม่มีลายน้ำ) หรือไม่ได้มาจาก launcher (เช่น โหลดจากเว็บมอดโดยตรง) หรือถูกแตกแล้วบีบใหม่จนลายน้ำหาย</div>`; return; }
     const t = (x) => new Date(x).toLocaleString('th-TH');
     out.innerHTML = `<div style="padding:14px;border-radius:10px;background:rgba(239,89,89,.08);border:1px solid rgba(239,89,89,.3)"><b>${esc(f.name)}</b> หลุดจากเครื่องของ:` + r.found.map((x) => `<div style="margin-top:10px"><div style="font-size:18px;font-weight:700">${esc(x.name || '?')}</div><div class="muted small">UUID ${esc(x.uuid || '-')}${x.nameAtThatTime && x.nameAtThatTime !== x.name ? ' · ตอนนั้นใช้ชื่อ ' + esc(x.nameAtThatTime) : ''}<br>instance ${esc(x.instance)} · เปิดเกมเมื่อ ${esc(t(x.time))}</div></div>`).join('') + '</div>';
   } catch (e) { out.innerHTML = ''; throw e; }
@@ -639,7 +639,7 @@ $('fileDl').onclick = guard(async () => {
 async function sha1(buf){ return [...new Uint8Array(await crypto.subtle.digest('SHA-1', buf))].map(b => b.toString(16).padStart(2,'0')).join(''); }
 // ---------- โฟลเดอร์ปลายทาง ----------
 const DIR_INFO = {
-  mods: 'มอด (.jar) — เก็บเข้ารหัสในเครื่องผู้เล่น ถอดเฉพาะตอนเล่น',
+  mods: 'มอด (.jar) — อยู่ในโฟลเดอร์ mods ของผู้เล่น',
   config: 'ไฟล์ตั้งค่าของมอด',
   defaultconfigs: 'ค่าเริ่มต้นของมอด (Forge ใช้ตอนสร้างโลกใหม่)',
   tacz: 'แพ็กปืน TaCZ (.zip) — วางทั้งไฟล์ zip ได้เลย',

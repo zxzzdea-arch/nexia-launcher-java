@@ -314,15 +314,19 @@ fn nxpack_allowed(rel: &str) -> bool {
         || ["options.txt", IMG_BANNER, IMG_ICON, VID[0], VID[1]].contains(&rel)
 }
 
+fn is_local(x: &extras::Item) -> bool { x.version == "local" || x.project.starts_with("local-") }
+
 pub struct ExportOpts { pub options: bool, pub saves: bool }
 pub fn export_pack(id: &str, dest: &Path, o: &ExportOpts) -> Result<(usize, u64)> {
     let m = get(id)?;
     let dir = paths::instance_dir(id);
     let mut via_link = std::collections::HashSet::new();
-    let mut modrinth = vec![];
+    let (mut modrinth, mut local) = (vec![], vec![]);
     for x in extras::read_list(&dir).into_iter().filter(|x| x.enabled) {
         let sub = extras::kind_dir(&x.kind).unwrap_or("mods");
         if !dir.join(sub).join(&x.file).exists() { continue; }
+        // ไฟล์ที่ผู้เล่นลงเอง ไม่มีลิงก์ให้โหลด → ใส่ตัวไฟล์ไปในแพคเลย (ก่อน 2.3.1 ถูกส่งเป็นลิงก์ ฝั่งเพื่อนเลยไม่ได้มอด)
+        if is_local(&x) { local.push(serde_json::to_value(&x)?); continue; }
         via_link.insert(format!("{sub}/{}", x.file));
         modrinth.push(json!({ "project": x.project, "version": x.version, "kind": x.kind, "file": x.file, "title": x.title, "sha1": x.sha1 }));
     }
@@ -353,12 +357,12 @@ pub fn export_pack(id: &str, dest: &Path, o: &ExportOpts) -> Result<(usize, u64)
     }
     if o.options && dir.join("options.txt").exists() { add(&mut z, "options.txt")?; }
     for f in [IMG_BANNER, IMG_ICON, VID[0], VID[1]] { if dir.join(f).exists() { add(&mut z, f)?; } }
-    let man = json!({ "format": 1, "generator": "Nexia Launcher", "name": m.name, "description": m.description, "mc_version": m.mc_version, "loader": m.loader, "loader_version": m.loader_version, "ram_mb": m.ram_mb, "modrinth": modrinth, "exported": now_ms() });
+    let man = json!({ "format": 1, "generator": "Nexia Launcher", "name": m.name, "description": m.description, "mc_version": m.mc_version, "loader": m.loader, "loader_version": m.loader_version, "ram_mb": m.ram_mb, "modrinth": modrinth, "local": local, "exported": now_ms() });
     z.start_file("nxpack.json", opt).map_err(|e| Error::msg(e.to_string()))?;
     z.write_all(&serde_json::to_vec_pretty(&man)?)?;
     z.finish().map_err(|e| Error::msg(e.to_string()))?;
     std::fs::rename(&tmp, dest)?;
-    Ok((modrinth.len(), std::fs::metadata(dest)?.len()))
+    Ok((modrinth.len() + local.len(), std::fs::metadata(dest)?.len()))
 }
 
 fn open_zip(file: &Path) -> Result<zip::ZipArchive<std::fs::File>> {
@@ -402,7 +406,14 @@ pub async fn import_pack(ctx: &Ctx, file: &Path) -> Result<Custom> {
     let r: Result<()> = async {
         extract(ctx, &mut z, &dir, "overrides/", &nxpack_allowed)?;
         drop(z);
+        // มอดที่เจ้าของลงเอง: ไฟล์มากับแพคแล้ว → ขึ้นรายการให้เหมือนเครื่องต้นทาง
+        let own: Vec<extras::Item> = man["local"].as_array().into_iter().flatten().take(1000).filter_map(|v| serde_json::from_value(v.clone()).ok())
+            .filter(|x: &extras::Item| is_local(x) && extras::safe_name(&x.file) && extras::kind_dir(&x.kind).map(|d| dir.join(d).join(&x.file).is_file()).unwrap_or(false)).collect();
+        if !own.is_empty() { extras::write_list(&dir, &own)?; }
         let list: Vec<Value> = man["modrinth"].as_array().cloned().unwrap_or_default().into_iter().take(1000).collect();
+        // แพคที่ส่งออกก่อน 2.3.1: มอดลงเองถูกใส่มาเป็นลิงก์ที่โหลดไม่ได้ → บอกชื่อให้ไปขอไฟล์
+        let (lost, list): (Vec<Value>, Vec<Value>) = list.into_iter().partition(|x| x["version"] == "local");
+        for x in &lost { ctx.warn(format!("⚠ แพคนี้ไม่มีไฟล์มอด {} (ส่งออกจาก Nexia รุ่นเก่า) — ให้เจ้าของอัปเดตแล้วส่งออกใหม่", x["file"].as_str().unwrap_or(""))); }
         let log = |l: &str| ctx.warn(l);
         let ir = m.inst_ref();
         let o = InstallOpts { game_dir: &dir, inst: &ir, have_ids: &[], no_mods: false, no_deps: true, log: &log };

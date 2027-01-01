@@ -590,11 +590,17 @@ $('iCue').onclick = () => jumpTab(S.tab || 'overview');
 document.querySelectorAll('#iBanner [data-jump]').forEach((b) => (b.onclick = () => jumpTab(b.dataset.jump)));
 // เลื่อนลงแล้วภาพพื้นหลังค่อยๆ ขยับช้ากว่า + จางลง
 document.addEventListener('visibilitychange', () => { const v = $('iArt').querySelector('video'); if (v) document.hidden ? v.pause() : v.play().catch(() => {}); });
+let scRaf = 0;
 $('views').addEventListener('scroll', () => {
-  document.querySelector('.titlebar').classList.toggle('solid', $('views').scrollTop > 8);
-  if (!$('views').classList.contains('onStage')) return;
-  const y = $('views').scrollTop, h = $('iBanner').offsetHeight || 1;
-  $('iBanner').style.setProperty('--sy', Math.min(1, y / h).toFixed(3));
+  if (scRaf) return;
+  scRaf = requestAnimationFrame(() => { // เฟรมละครั้งพอ
+    scRaf = 0;
+    const v = $('views'), y = v.scrollTop;
+    document.querySelector('.titlebar').classList.toggle('solid', y > 8);
+    if (!v.classList.contains('onStage')) return;
+    const sy = Math.min(1, y / ($('iBanner').offsetHeight || 1)).toFixed(3);
+    if ($('iBanner').style.getPropertyValue('--sy') !== sy) $('iBanner').style.setProperty('--sy', sy);
+  });
 }, { passive: true });
 
 document.querySelectorAll('.tab').forEach((t) => (t.onclick = () => setTab(t.dataset.tab)));

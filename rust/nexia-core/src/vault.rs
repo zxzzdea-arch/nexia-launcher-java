@@ -1,8 +1,7 @@
-//! ห้องนิรภัยมอด — มอดของเซิร์ฟเก็บแบบ AES-256-GCM ชื่อไฟล์สุ่มในโฟลเดอร์ซ่อน
-//! ตอนกดเล่นถอดลง mods/ ด้วยชื่อสุ่มใหม่ทุกครั้ง แล้วลบทิ้งเมื่อปิดเกม
+//! ห้องนิรภัยมอด (เลิกใช้ตั้งแต่ 2.3.1 — มอดอยู่ใน mods/ ตามปกติ) เหลือไว้ถอดของเก่าให้ผู้เล่นที่อัปเดตมา ดู sync::arrange
 //! รูปแบบไฟล์/ชื่อไฟล์ตรงกับตัว Electron เดิมทุกไบต์ (ผู้เล่นย้ายมาแล้วไม่ต้องโหลดมอดใหม่)
 use crate::crypto::{self, mac, Ctr};
-use crate::{paths, zipmark, Error, Result};
+use crate::{paths, Result};
 use std::path::{Path, PathBuf};
 
 pub const MAGIC: &[u8; 4] = b"NXV2";
@@ -124,66 +123,6 @@ fn remove_file_any(p: &Path) -> std::io::Result<()> {
         if let Ok(m) = std::fs::metadata(p) { let mut perm = m.permissions(); #[allow(clippy::permissions_set_readonly_false)] perm.set_readonly(false); let _ = std::fs::set_permissions(p, perm); }
         std::fs::remove_file(p)
     })
-}
-
-/// ซ่อนไฟล์มอดที่ถอดไว้หลังเกมโหลดเสร็จ (เกมยังเปิดตามชื่อได้ปกติ)
-pub fn hide_loaded(game_dir: &Path) -> usize {
-    if !cfg!(windows) || is_custom_dir(game_dir) { return 0; }
-    let Ok(rd) = std::fs::read_dir(game_dir.join("mods")) else { return 0 };
-    let mut n = 0;
-    for e in rd.flatten() {
-        if is_ours(&e.file_name().to_string_lossy()) { hide(&e.path()); n += 1; }
-    }
-    n
-}
-
-#[derive(Default, Debug)]
-pub struct Materialized {
-    /// ไฟล์เสีย (ลบออกจากห้องนิรภัยแล้ว ให้โหลดใหม่)
-    pub bad: Vec<String>,
-    /// ไฟล์ที่โปรแกรมกันไวรัสบล็อก (ของในห้องนิรภัยยังอยู่)
-    pub blocked: Vec<String>,
-    /// ชื่อไฟล์สุ่มที่ถอดลง mods/ รอบนี้
-    pub wrote: Vec<String>,
-}
-
-fn is_av(e: &Error) -> bool {
-    let m = e.message.to_lowercase();
-    e.is_av() || m.contains("denied") || m.contains("being used") || m.contains("virus") || m.contains("not found") || m.contains("os error 2")
-}
-
-/// ถอดมอดลง mods/ ด้วยชื่อสุ่ม + สุ่มขนาด + ฝังลายน้ำ
-pub fn materialize(id: &str, game_dir: &Path, rels: &[String], wm: Option<&str>, mut progress: impl FnMut(usize, usize)) -> Result<Materialized> {
-    let dir = game_dir.join("mods");
-    std::fs::create_dir_all(&dir)?;
-    wipe(game_dir);
-    let nonce = hex::encode(rand::random::<[u8; 8]>());
-    let mut r = Materialized::default();
-    let mut outs = vec![];
-    for (i, rel) in rels.iter().enumerate() {
-        let out = dir.join(mac(&format!("run\0{nonce}\0{rel}"), 28) + ".jar");
-        if !vault_file(id, rel).exists() { r.bad.push(rel.clone()); progress(i + 1, rels.len()); continue; }
-        let mut done = false;
-        for t in 0..3 {
-            match open(id, rel, &out) {
-                Ok(()) => { let _ = zipmark::pad_zip(&out, wm); done = true; break; }
-                Err(e) => {
-                    let _ = std::fs::remove_file(&out);
-                    if e.message.contains("ไฟล์มอดเสีย") || !is_av(&e) { r.bad.push(rel.clone()); remove(id, rel); break; }
-                    if t == 2 { r.blocked.push(rel.clone()); } else { std::thread::sleep(std::time::Duration::from_millis(400)); }
-                }
-            }
-        }
-        if done { outs.push((rel.clone(), out)); }
-        progress(i + 1, rels.len());
-    }
-    // แอนตี้ไวรัสบางตัวลบไฟล์ทิ้งหลังเขียนเสร็จ → เช็กอีกรอบ
-    if !outs.is_empty() && r.bad.is_empty() {
-        std::thread::sleep(std::time::Duration::from_millis(1200));
-        for (rel, out) in &outs { if !out.exists() { r.blocked.push(rel.clone()); } }
-    }
-    r.wrote = outs.iter().map(|(_, o)| o.file_name().unwrap().to_string_lossy().to_string()).collect();
-    Ok(r)
 }
 
 #[derive(Default, Debug, Clone, serde::Serialize, serde::Deserialize)]

@@ -42,6 +42,10 @@ async fn custom_offline() {
     assert!(custom::toggle(&m.id, "../../x", true).is_err());
     custom::toggle(&m.id, "mods/a.jar", true).unwrap();
 
+    // มอดที่ผู้เล่นลากมาลงเอง (ไม่มีใน Modrinth) ต้องติดไปกับไฟล์ที่ส่งออก
+    let jar = { let mut w = zip::ZipWriter::new(std::io::Cursor::new(Vec::new())); w.start_file("META-INF/mods.toml", zip::write::SimpleFileOptions::default()).unwrap(); w.write_all(b"[[mods]]\nmodId=\"mine\"\ndisplayName=\"My Mod\"\n").unwrap(); w.finish().unwrap().into_inner() };
+    nexia_core::extras::add_local(&dir, "my mod.jar", &jar, &[]).unwrap();
+
     // ส่งออก → นำเข้า
     let out = tmp.path().join("p.nxpack");
     custom::export_pack(&m.id, &out, &ExportOpts { options: false, saves: false }).unwrap();
@@ -49,6 +53,9 @@ async fn custom_offline() {
     let d2 = paths::instance_dir(&m2.id);
     assert!(d2.join("mods/a.jar").exists() && d2.join("config/c.toml").exists() && d2.join("nexia-banner.mp4").exists() && d2.join("nexia-icon.webp").exists());
     assert_eq!((m2.loader.as_str(), m2.loader_version.as_str()), ("forge", "47.3.0"));
+    assert_eq!(std::fs::read(d2.join("mods/my mod.jar")).unwrap(), jar, "มอดที่ลงเองไม่ติดไปกับแพค");
+    let l = nexia_core::extras::read_list(&d2);
+    assert_eq!((l.len(), l[0].title.as_str(), l[0].enabled), (1, "My Mod", true));
 
     // .nxpack ที่มีไฟล์อันตราย / zip-slip → ข้าม
     let evil = tmp.path().join("evil.nxpack");

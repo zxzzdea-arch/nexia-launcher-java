@@ -292,8 +292,8 @@ footer a:hover{color:var(--text)}
         </div>
         <div class="fc rv tilt">
           <div class="fi"><svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg></div>
-          <h3>มอดเข้ารหัส</h3>
-          <p>ไฟล์มอดเก็บแบบเข้ารหัส AES-256 ชื่อไฟล์สุ่ม ล็อกกับเครื่อง ก๊อปไปใช้ที่อื่นไม่ได้</p>
+          <h3>ตรวจไฟล์มอดให้เอง</h3>
+          <p>เช็กมอดทุกไฟล์ก่อนเข้าเกม ไฟล์หายหรือเสียก็โหลดใหม่เฉพาะตัวนั้น</p>
         </div>
         <div class="fc rv tilt">
           <div class="fi"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h7"/><circle cx="18" cy="16" r="3"/></svg></div>
@@ -495,7 +495,7 @@ function scramble(el) {
 }
 
 // ---------- marquee ----------
-const MQ = ['FORGE', 'FABRIC', 'MICROSOFT LOGIN', 'AUTO UPDATE', 'DISCORD PRESENCE', 'ENCRYPTED MODS', 'RAM CONTROL', 'LIVE LOGS', 'RESUME DOWNLOAD', 'WHITELIST'];
+const MQ = ['FORGE', 'FABRIC', 'MICROSOFT LOGIN', 'AUTO UPDATE', 'DISCORD PRESENCE', 'MOD FILE CHECK', 'RAM CONTROL', 'LIVE LOGS', 'RESUME DOWNLOAD', 'WHITELIST'];
 $('#mq').innerHTML = [...MQ, ...MQ].map((t) => `<span>${t}</span>`).join('');
 
 // ---------- reveal on scroll ----------

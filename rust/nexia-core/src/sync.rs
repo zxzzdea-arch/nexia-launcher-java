@@ -1,4 +1,5 @@
-//! ซิงก์ไฟล์ของ instance เซิร์ฟเวอร์: มอดเข้าห้องนิรภัย (ไม่มี jar จริงลงดิสก์ระหว่างโหลด), ไฟล์อื่นลงโฟลเดอร์เกม
+//! ซิงก์ไฟล์ของ instance เซิร์ฟเวอร์ลงโฟลเดอร์เกม — มอดอยู่ใน mods/ ด้วยชื่อจริง (2.3.1 เลิกเข้ารหัส/ซ่อน)
+//! ของเดิมที่เข้ารหัสไว้ (ก่อน 2.3.1) ถอดออกมาให้เองครั้งเดียว ไม่ต้องโหลดใหม่ · มอดที่ปิดไว้ = ชื่อลงท้าย .disabled
 //! พอร์ตจาก syncFiles ใน minecraft.js — ไม่ลบมอดที่ผู้เล่นใส่เอง
 use crate::download::{download, Cipher, Opts};
 use crate::report::Ctx;
@@ -25,7 +26,7 @@ pub struct Account { pub name: String, pub uuid: String }
 /// ขอ token ล่าสุด (ผู้เรียก refresh ให้ถ้าหมดอายุ)
 pub type TokenFn = Arc<dyn Fn() -> Pin<Box<dyn Future<Output = Option<String>> + Send>> + Send + Sync>;
 
-pub fn is_vaulted(p: &str) -> bool {
+pub fn is_mod_jar(p: &str) -> bool {
     let l = p.to_lowercase();
     MANAGED_DIRS.iter().any(|d| l.starts_with(&format!("{d}/"))) && l.ends_with(".jar")
 }
@@ -41,13 +42,57 @@ async fn headers(acc: &Account, token: &TokenFn) -> Vec<(String, String)> {
 
 fn sha1_file(p: &std::path::Path) -> Option<String> { std::fs::read(p).ok().map(|b| crypto::sha1_hex(&b)) }
 
-pub struct SyncOpts { pub skip: HashSet<String>, pub game_running: bool, pub version: Option<i64> }
+/// skip = ไม่ต้องตรวจ/โหลด · disabled = มอดที่ผู้เล่นปิดไว้ (ไม่โหลด + เก็บเป็น .disabled)
+#[derive(Default)]
+pub struct SyncOpts { pub skip: HashSet<String>, pub disabled: HashSet<String>, pub game_running: bool, pub version: Option<i64> }
+
+/// ไฟล์ของมอดที่ปิดไว้: mods/x.jar → mods/x.jar.disabled
+pub fn off_path(p: &std::path::Path) -> PathBuf { PathBuf::from(format!("{}.disabled", p.display())) }
+
+/// จัดมอดของแอดมินให้พร้อมก่อนตรวจ: ถอดของเก่าจากห้องนิรภัยลง mods/ + ปิด/เปิดตามที่ผู้เล่นเลือก
+/// คืนรายการที่ถอดสำเร็จ (ตรวจ SHA1 แล้ว) — ถอดไม่ได้ = ปล่อยให้ขั้นต่อไปโหลดใหม่
+fn arrange(ctx: &Ctx, inst_id: &str, dir: &std::path::Path, files: &[RemoteFile], disabled: &HashSet<String>) -> Vec<RemoteFile> {
+    let len = |p: &std::path::Path| std::fs::metadata(p).map(|m| m.len()).ok();
+    let jars: Vec<&RemoteFile> = files.iter().filter(|f| is_mod_jar(&f.path)).collect();
+    let old = jars.iter().filter(|f| vault::vault_file(inst_id, &f.path).exists()).count();
+    let (mut moved, mut i) = (vec![], 0);
+    for f in jars {
+        let Ok(on) = paths::inside(dir, &f.path) else { continue };
+        let off = off_path(&on);
+        let (want, other) = if disabled.contains(&f.path) { (&off, &on) } else { (&on, &off) };
+        if other.exists() {
+            if want.exists() { let _ = std::fs::remove_file(other); } else { let _ = std::fs::rename(other, want); }
+        }
+        if !vault::vault_file(inst_id, &f.path).exists() { continue; }
+        i += 1;
+        ctx.progress("check", format!("กำลังย้ายมอด {i}/{old}..."), Some(i as f64 / old.max(1) as f64));
+        if len(want) != Some(f.size) && vault::has(inst_id, &f.path, f.size) {
+            let _ = std::fs::create_dir_all(want.parent().unwrap_or(dir));
+            let tmp = PathBuf::from(format!("{}.nx", want.display()));
+            let ok = vault::open(inst_id, &f.path, &tmp).is_ok() && sha1_file(&tmp).as_deref() == Some(f.sha1.as_str()) && std::fs::rename(&tmp, want).is_ok();
+            if ok { moved.push(f.clone()); } else { let _ = std::fs::remove_file(&tmp); }
+        }
+        vault::remove(inst_id, &f.path);
+    }
+    if !moved.is_empty() { ctx.ok(format!("ย้ายมอดไปที่โฟลเดอร์ mods แล้ว {} ไฟล์ (ไม่ต้องโหลดใหม่)", moved.len())); }
+    moved
+}
+
+fn jar_info(p: &std::path::Path) -> vault::ModInfo {
+    if std::fs::metadata(p).map(|m| m.len() > 160 * 1048576).unwrap_or(true) { return Default::default(); }
+    std::fs::read(p).map(|b| vault::mod_info(&b)).unwrap_or_default()
+}
+
+/// มอดที่ควรอยู่ใน mods/ แต่หายไป (มักโดนโปรแกรมกันไวรัสลบ)
+pub fn missing_mods(inst_id: &str, files: &[RemoteFile], disabled: &HashSet<String>) -> Vec<String> {
+    let dir = paths::instance_dir(inst_id);
+    files.iter().filter(|f| is_mod_jar(&f.path) && !disabled.contains(&f.path)).filter(|f| !paths::inside(&dir, &f.path).map(|p| p.exists()).unwrap_or(false)).map(|f| f.path.clone()).collect()
+}
 
 /// คืนจำนวนไฟล์ที่โหลด
 pub async fn sync_files(ctx: &Ctx, acc: &Account, token: TokenFn, inst_id: &str, files: &[RemoteFile], o: SyncOpts) -> Result<usize> {
     let dir = paths::instance_dir(inst_id);
     std::fs::create_dir_all(&dir)?;
-    vault::ensure_sys()?;
     let mut st = state::read(inst_id);
     let mut cache: BTreeMap<String, FileEntry> = std::mem::take(&mut st.files);
     let wanted: HashSet<&str> = files.iter().map(|f| f.path.as_str()).collect();
@@ -55,61 +100,34 @@ pub async fn sync_files(ctx: &Ctx, acc: &Account, token: TokenFn, inst_id: &str,
     // 1) มอดที่แอดมินลบ/เปลี่ยน → เอาของเก่าออก
     for p in cache.keys().cloned().collect::<Vec<_>>() {
         if wanted.contains(p.as_str()) { continue; }
-        if cache[&p].v > 0 { vault::remove(inst_id, &p); ctx.warn(format!("ลบมอดเก่า: {}", base_name(&p))); }
-        else if let Ok(f) = paths::inside(&dir, &p) { let _ = std::fs::remove_file(f); }
+        if is_mod_jar(&p) { vault::remove(inst_id, &p); ctx.warn(format!("ลบมอดเก่า: {}", base_name(&p))); }
+        if let Ok(f) = paths::inside(&dir, &p) { if is_mod_jar(&p) { let _ = std::fs::remove_file(off_path(&f)); } let _ = std::fs::remove_file(f); }
         cache.remove(&p);
     }
     if !o.game_running {
-        for md in MANAGED_DIRS {
-            let Ok(rd) = std::fs::read_dir(dir.join(md)) else { continue };
-            for e in rd.flatten() {
-                if !e.file_type().map(|t| t.is_file()).unwrap_or(false) { continue; }
-                let rel = e.file_name().to_string_lossy().to_string();
-                let p = format!("{md}/{rel}");
-                if wanted.contains(p.as_str()) && !is_vaulted(&p) { continue; }
-                let full = e.path();
-                // มอด plain จากเวอร์ชันเก่า → ย้ายเข้าห้องนิรภัยแทนการโหลดใหม่
-                if let Some(f) = files.iter().find(|x| is_vaulted(&x.path) && base_name(&x.path).eq_ignore_ascii_case(&rel)) {
-                    if cache.get(&f.path).map(|c| c.v == 0).unwrap_or(true)
-                        && std::fs::metadata(&full).map(|m| m.len() == f.size).unwrap_or(false)
-                        && sha1_file(&full).as_deref() == Some(f.sha1.as_str())
-                    {
-                        let info = std::fs::read(&full).map(|b| vault::mod_info(&b)).unwrap_or_default();
-                        if vault::seal(inst_id, &f.path, &full, true).is_ok() {
-                            cache.insert(f.path.clone(), FileEntry { v: 1, sha1: f.sha1.clone(), size: f.size, ids: info.ids, name: info.name, ..Default::default() });
-                            continue;
-                        }
-                    }
-                }
-                // ลบเฉพาะไฟล์ชั่วคราวของ launcher — มอดของผู้เล่นไม่แตะ
-                if vault::is_ours(&rel) { let _ = std::fs::remove_file(&full); }
-            }
+        vault::wipe(&dir); // jar ชื่อสุ่มที่เวอร์ชันก่อน 2.3.1 ถอดค้างไว้ — มอดของผู้เล่นไม่แตะ
+        let (c2, id, d2, fs, off) = (ctx.clone(), inst_id.to_string(), dir.clone(), files.to_vec(), o.disabled.clone());
+        let moved = tokio::task::spawn_blocking(move || arrange(&c2, &id, &d2, &fs, &off)).await.map_err(|e| Error::msg(e.to_string()))?;
+        for f in moved {
+            let e = cache.entry(f.path.clone()).or_default();
+            e.v = 0; e.sha1 = f.sha1; e.size = f.size;
         }
+        for e in cache.values_mut() { e.v = 0; }
     }
 
     // 2) ไฟล์ไหนต้องโหลด
     ctx.progress("check", "กำลังตรวจไฟล์...", None);
     let mut need: Vec<RemoteFile> = vec![];
     for f in files {
-        if o.skip.contains(&f.path) { continue; }
+        if o.skip.contains(&f.path) || o.disabled.contains(&f.path) { continue; }
         let c = cache.get(&f.path);
-        if is_vaulted(&f.path) {
-            let ok = vault::has(inst_id, &f.path, f.size);
-            if ok && c.map(|c| c.v > 0 && c.sha1 == f.sha1).unwrap_or(false) { continue; }
-            if ok && vault::sha1_of(inst_id, &f.path).ok().as_deref() == Some(f.sha1.as_str()) {
-                let mut e = c.cloned().unwrap_or_default();
-                e.v = 1; e.sha1 = f.sha1.clone(); e.size = f.size;
-                cache.insert(f.path.clone(), e);
-                continue;
-            }
-            need.push(f.clone());
-            continue;
-        }
         // config ฯลฯ: เกมแก้เองได้ → โหลดใหม่เมื่อไม่มีไฟล์ หรือแอดมินเปลี่ยนไฟล์
         let full = paths::inside(&dir, &f.path)?;
         let Ok(meta) = std::fs::metadata(&full) else { need.push(f.clone()); continue };
-        if c.map(|c| c.sha1 == f.sha1).unwrap_or(false) { continue; }
-        if sha1_file(&full).as_deref() == Some(f.sha1.as_str()) { cache.insert(f.path.clone(), FileEntry { sha1: f.sha1.clone(), size: meta.len(), ..Default::default() }); }
+        // มอดต้องขนาดตรงด้วย (ไฟล์ถูกแก้/โหลดไม่ครบ = โหลดใหม่)
+        let jar = is_mod_jar(&f.path);
+        if c.map(|c| c.sha1 == f.sha1).unwrap_or(false) && (!jar || meta.len() == f.size) { continue; }
+        if sha1_file(&full).as_deref() == Some(f.sha1.as_str()) { let i = if jar { jar_info(&full) } else { Default::default() }; cache.insert(f.path.clone(), FileEntry { sha1: f.sha1.clone(), size: meta.len(), ids: i.ids, name: i.name, ..Default::default() }); }
         else { need.push(f.clone()); }
     }
 
@@ -147,7 +165,7 @@ pub async fn sync_files(ctx: &Ctx, acc: &Account, token: TokenFn, inst_id: &str,
         for p in retry {
             let Some(nf) = src.iter().find(|x| x.path == p) else { ctx.log(format!("ข้าม {} — แอดมินเอาออกจาก instance แล้ว", base_name(&p))); *shared.count.lock().unwrap() += 1; continue };
             if need.iter().find(|x| x.path == p).map(|o| o != nf).unwrap_or(false) { ctx.warn(format!("{}: แอดมินเปลี่ยนไฟล์ระหว่างโหลด — ใช้ไฟล์ล่าสุด", base_name(&p))); }
-            let tmp = if is_vaulted(&p) { vault::ctr_tmp(inst_id, &p) } else { paths::inside(&dir, &p)? };
+            let tmp = paths::inside(&dir, &p)?;
             let _ = std::fs::remove_file(PathBuf::from(format!("{}.part", tmp.display())));
             queue.push(nf.clone());
         }
@@ -169,6 +187,7 @@ pub async fn sync_files(ctx: &Ctx, acc: &Account, token: TokenFn, inst_id: &str,
             if missing { " — ไฟล์นี้ไม่มีบนเซิร์ฟเวอร์ แจ้งแอดมินให้อัปโหลดใหม่" } else { " — กดเล่นอีกครั้งเพื่อโหลดต่อจากที่ค้าง" }, if av { " [AV]" } else { "" })));
     }
     if let Some(v) = o.version { st.version = v; }
+    if !o.game_running { vault::remove_all(inst_id); }
     state::write(inst_id, &st)?;
     Ok(need.len())
 }
@@ -198,8 +217,7 @@ impl Shared {
 #[allow(clippy::too_many_arguments)]
 async fn one(ctx: &Ctx, sh: &Shared, acc: &Account, token: &TokenFn, inst_id: &str, dir: &std::path::Path, f: &RemoteFile, pass: u32) -> Result<()> {
     ctx.check()?;
-    let vaulted = is_vaulted(&f.path);
-    let full = if vaulted { vault::ctr_tmp(inst_id, &f.path) } else { paths::inside(dir, &f.path)? };
+    let full = paths::inside(dir, &f.path)?;
     let nice = base_name(&f.path).to_string();
     let url_of = |b: &str| format!("{b}/api/instances/{}/file?path={}", enc(inst_id), enc(&f.path));
     let on = |n: u64| { sh.got.lock().unwrap().insert(f.path.clone(), n); let c = *sh.count.lock().unwrap(); sh.emit(ctx, &format!("กำลังโหลด {}/{}: {nice}", c + 1, sh.n), false); };
@@ -209,8 +227,8 @@ async fn one(ctx: &Ctx, sh: &Shared, acc: &Account, token: &TokenFn, inst_id: &s
         let h = headers(acc, token).await;
         download(&url_r(&b), full_r, Opts {
             size: Some(f.size), sha1: Some(f.sha1.clone()), label: nice_r.clone(), retries,
-            // มอด: เข้ารหัสตั้งแต่ตอนโหลด → แอนตี้ไวรัสไม่เห็น jar ระหว่างโหลด
-            cipher: if vaulted { Cipher::Vault { id: inst_id.into(), rel: f.path.clone() } } else { Cipher::Shield },
+            // เข้ารหัสเฉพาะระหว่างโหลด (แอนตี้ไวรัสไม่ขัดกลางทาง) แล้วเขียนเป็นไฟล์จริงตอนจบ
+            cipher: Cipher::Shield,
             headers: h, cancel: Some(ctx.cancel.clone()), on_bytes: Some(on_r), log: Some(log_r),
         }).await
     };
@@ -222,14 +240,9 @@ async fn one(ctx: &Ctx, sh: &Shared, acc: &Account, token: &TokenFn, inst_id: &s
         ctx.warn(format!("⚠ {nice}: {}", if b1 == b0 { "ลองใหม่อีกครั้ง".to_string() } else { format!("ลองโหลดผ่านเซิร์ฟเวอร์สำรอง ({})", b1.trim_start_matches("https://")) }));
         dl(b1, 3).await.map_err(|e| e.prefixed_if(&nice))?;
     }
-    if vaulted {
-        let (id, rel, tmp) = (inst_id.to_string(), f.path.clone(), full.clone());
-        let info = tokio::task::spawn_blocking(move || vault::seal_ctr(&id, &rel, &tmp)).await.map_err(|e| Error::msg(e.to_string()))??;
-        sh.cache.lock().unwrap().insert(f.path.clone(), FileEntry { v: 1, sha1: f.sha1.clone(), size: f.size, ids: info.ids, name: info.name, ..Default::default() });
-    } else {
-        let size = std::fs::metadata(&full)?.len();
-        sh.cache.lock().unwrap().insert(f.path.clone(), FileEntry { sha1: f.sha1.clone(), size, ..Default::default() });
-    }
+    let size = std::fs::metadata(&full)?.len();
+    let info = if is_mod_jar(&f.path) { let p = full.clone(); tokio::task::spawn_blocking(move || jar_info(&p)).await.unwrap_or_default() } else { Default::default() };
+    sh.cache.lock().unwrap().insert(f.path.clone(), FileEntry { sha1: f.sha1.clone(), size, ids: info.ids, name: info.name, ..Default::default() });
     sh.got.lock().unwrap().insert(f.path.clone(), f.size);
     *sh.count.lock().unwrap() += 1;
     ctx.ok(format!("✓ {nice}"));
@@ -237,18 +250,12 @@ async fn one(ctx: &Ctx, sh: &Shared, acc: &Account, token: &TokenFn, inst_id: &s
     Ok(())
 }
 
-/// มอดที่จะใช้เล่น + มอดซ้ำ (id เดียวกัน)
-pub fn mod_plan(inst_id: &str, files: &[RemoteFile], disabled: &HashSet<String>) -> (Vec<String>, Vec<String>) {
-    let st = state::read(inst_id);
-    let mods: Vec<&RemoteFile> = files.iter().filter(|f| is_vaulted(&f.path) && !disabled.contains(&f.path)).collect();
-    let mut by: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    for f in &mods { for id in st.files.get(&f.path).map(|e| e.ids.clone()).unwrap_or_default() { by.entry(id).or_default().push(base_name(&f.path).into()); } }
-    let warn = by.into_iter().filter(|(_, l)| l.len() > 1).map(|(id, l)| format!("มอดซ้ำ \"{id}\": {} — ปิดอันใดอันหนึ่งในแท็บเนื้อหา", l.join(" , "))).collect();
-    (mods.iter().map(|f| f.path.clone()).collect(), warn)
-}
-
 pub fn remove_local(inst_id: &str, rel: &str) -> Result<()> {
     vault::remove(inst_id, rel);
+    let f = paths::inside(&paths::instance_dir(inst_id), rel)?;
+    for p in [off_path(&f), f] {
+        match std::fs::remove_file(&p) { Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()), _ => {} }
+    }
     let mut st = state::read(inst_id);
     st.files.remove(rel);
     state::write(inst_id, &st)
@@ -258,10 +265,10 @@ pub fn remove_local(inst_id: &str, rel: &str) -> Result<()> {
 mod tests {
     use super::*;
     #[test]
-    fn vaulted() {
-        assert!(is_vaulted("mods/Essential.JAR"));
-        assert!(!is_vaulted("config/x.jar"));
-        assert!(!is_vaulted("mods/sub.toml"));
+    fn mod_jars() {
+        assert!(is_mod_jar("mods/Essential.JAR"));
+        assert!(!is_mod_jar("config/x.jar"));
+        assert!(!is_mod_jar("mods/sub.toml"));
     }
 }
 
@@ -273,7 +280,7 @@ mod send_check {
         let ctx: crate::report::Ctx = unimplemented!();
         let acc: super::Account = unimplemented!();
         let tok: super::TokenFn = unimplemented!();
-        is_send(&super::sync_files(&ctx, &acc, tok, "x", &[], super::SyncOpts { skip: Default::default(), game_running: false, version: None }));
+        is_send(&super::sync_files(&ctx, &acc, tok, "x", &[], super::SyncOpts::default()));
         let o: crate::game::LaunchOpts = unimplemented!();
         is_send(&crate::game::prepare(&ctx, &o));
         is_send(&crate::java::resolve(&ctx, None, None, None));

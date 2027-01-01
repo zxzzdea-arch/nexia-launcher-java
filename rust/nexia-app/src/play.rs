@@ -8,7 +8,6 @@ use nexia_core::{api, auth, crypto, custom, extras, paths, settings, state, vaul
 use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 use tauri::Manager;
@@ -153,33 +152,22 @@ async fn play_inner(nx: &Arc<Nx>, id: &str, ctx: &Ctx) -> Result<(), String> {
     let man = api::get(&sess.name, &sess.uuid, &sess.access_token, &format!("/instances/{}/manifest", enc(id))).await.map_err(ce)?;
     let inst = &man["instance"];
     let files: Vec<RemoteFile> = serde_json::from_value(man["files"].clone()).map_err(|_| "รายการไฟล์จากเซิร์ฟเวอร์ไม่ถูกต้อง".to_string())?;
-    let wm = man["wm"].as_str().map(String::from);
     let (mcv, loader, lv) = (inst["mc_version"].as_str().unwrap_or("").to_string(), inst["loader"].as_str().unwrap_or("").to_string(), inst["loader_version"].as_str().unwrap_or("").to_string());
     lg(format!("{}: Minecraft {mcv} {loader} {lv} · {} ไฟล์ · v{}", inst["name"].as_str().unwrap_or(id), files.len(), inst["version"]), "info");
     let disabled = settings::disabled_mods(&st, id);
     let acc = Account { name: sess.name.clone(), uuid: sess.uuid.clone() };
-    let n = sync::sync_files(ctx, &acc, token_fn(), id, &files, SyncOpts { skip: disabled.clone(), game_running: false, version: inst["version"].as_i64() }).await.map_err(ce)?;
+    let n = sync::sync_files(ctx, &acc, token_fn(), id, &files, SyncOpts { skip: Default::default(), disabled: disabled.clone(), game_running: false, version: inst["version"].as_i64() }).await.map_err(ce)?;
     if n > 0 { lg(format!("อัปเดตไฟล์ instance {n} ไฟล์"), "ok"); }
     let spec = InstanceSpec { mc_version: mcv.clone(), loader: Some(loader), loader_version: Some(lv) };
     let o = LaunchOpts { inst: &spec, game_dir: game_dir.clone(), auth: auth_, ram_mb: settings::ram_for(&st, id, inst["ram_mb"].as_u64().unwrap_or(4096) as u32), java_path, extra_args, app_version: version };
     let p = game::prepare(ctx, &o).await.map_err(ce)?;
-    // มอด: ถอดจากห้องนิรภัยลง mods/ ชื่อสุ่ม (ทำตอนท้ายสุด ก่อนเปิดเกมทันที)
-    let (rels, warn) = sync::mod_plan(id, &files, &disabled);
-    for w in warn { lg(format!("⚠ {w}"), "warn"); }
     if !disabled.is_empty() { lg(format!("ปิดใช้งานไว้ {} มอด", disabled.len()), "info"); }
-    ctx.progress("mods", format!("กำลังเตรียมมอด 0/{}...", rels.len()), Some(0.0));
-    let (id2, gd, ctx2) = (id.to_string(), game_dir.clone(), ctx.clone());
-    let mat = tokio::task::spawn_blocking(move || vault::materialize(&id2, &gd, &rels, wm.as_deref(), |i, t| ctx2.progress("mods", format!("กำลังเตรียมมอด {i}/{t}..."), Some(i as f64 / t.max(1) as f64)))).await.map_err(|e| e.to_string())?.map_err(ce)?;
-    if !mat.blocked.is_empty() && mat.bad.is_empty() {
-        vault::wipe(&game_dir);
-        let names: Vec<&str> = mat.blocked.iter().take(3).map(|r| r.rsplit('/').next().unwrap_or(r)).collect();
-        return err(format!("โปรแกรมกันไวรัสบล็อกไฟล์มอด {} ไฟล์ ({}) [AV]", mat.blocked.len(), names.join(", ")));
-    }
-    if !mat.bad.is_empty() {
-        vault::wipe(&game_dir);
-        for rel in &mat.bad { let _ = sync::remove_local(id, rel); }
-        let names: Vec<&str> = mat.bad.iter().take(3).map(|r| r.rsplit('/').next().unwrap_or(r)).collect();
-        return err(format!("ไฟล์มอดเสีย {} ไฟล์ ({}) — กดเล่นอีกครั้งเพื่อโหลดเฉพาะไฟล์นั้น", mat.bad.len(), names.join(", ")));
+    // แอนตี้ไวรัสบางตัวลบไฟล์ทิ้งหลังโหลดเสร็จ → เช็กก่อนเปิดเกม
+    if n > 0 { tokio::time::sleep(Duration::from_millis(1200)).await; }
+    let gone = sync::missing_mods(id, &files, &disabled);
+    if !gone.is_empty() {
+        let names: Vec<&str> = gone.iter().take(3).map(|r| r.rsplit('/').next().unwrap_or(r)).collect();
+        return err(format!("โปรแกรมกันไวรัสบล็อกไฟล์มอด {} ไฟล์ ({}) [AV]", gone.len(), names.join(", ")));
     }
     let extra = extras::materialize(&game_dir, &|l| lg(l.to_string(), "warn")).map_err(ce)?;
     if !extra.is_empty() { lg(format!("มอดเสริม (คลังเสริม) {} ตัว", extra.len()), "info"); }
@@ -202,7 +190,7 @@ fn is_err_line(l: &str) -> bool {
 }
 fn secret(l: &str) -> bool { let x = l.to_lowercase(); x.contains("accesstoken") || x.contains("access_token") || x.contains("--uuid") || x.contains("bearer ") }
 
-/// ผูกกับเกมที่เปิดแล้ว: ส่ง output ไปหน้าจอ, ซ่อนมอดตอนถึงเมนู, ดูแลตอนปิด/แครช
+/// ผูกกับเกมที่เปิดแล้ว: ส่ง output ไปหน้าจอ, ดูแลตอนปิด/แครช
 fn attach(nx: &Arc<Nx>, id: &str, mut child: tokio::process::Child, game_dir: PathBuf, st: &Value) {
     use tokio::io::AsyncBufReadExt;
     let since = now_ms();
@@ -210,19 +198,12 @@ fn attach(nx: &Arc<Nx>, id: &str, mut child: tokio::process::Child, game_dir: Pa
     nx.games.lock().unwrap().insert(id.to_string(), Game { pid, since });
     if !custom::is_custom(id) { let mut s = state::read(id); s.last_played = Some(since); let _ = state::write(id, &s); }
     let tail = Arc::new(std::sync::Mutex::new(std::collections::VecDeque::<String>::new()));
-    let hidden = Arc::new(AtomicBool::new(custom::is_custom(id)));
     let mut readers = vec![];
     for out in [child.stdout.take().map(|x| Box::new(x) as Box<dyn tokio::io::AsyncRead + Unpin + Send>), child.stderr.take().map(|x| Box::new(x) as _)].into_iter().flatten() {
-        let (nx, id, tail, hidden, gd) = (nx.clone(), id.to_string(), tail.clone(), hidden.clone(), game_dir.clone());
+        let (nx, id, tail) = (nx.clone(), id.to_string(), tail.clone());
         readers.push(tauri::async_runtime::spawn(async move {
             let mut lines = tokio::io::BufReader::new(out).lines();
             while let Ok(Some(l)) = lines.next_line().await {
-                // เกมถึงหน้าเมนูแล้ว → ซ่อนไฟล์มอดที่ถอดไว้
-                if !hidden.load(Ordering::Relaxed) && (l.contains("Sound engine started") || (l.contains("Created: ") && l.contains("minecraft:textures/atlas/blocks"))) {
-                    hidden.store(true, Ordering::Relaxed);
-                    let (nx, id, gd) = (nx.clone(), id.clone(), gd.clone());
-                    tauri::async_runtime::spawn(async move { tokio::time::sleep(Duration::from_secs(3)).await; if nx.games.lock().unwrap().contains_key(&id) { let n = vault::hide_loaded(&gd); if n > 0 { nx.log(format!("🔒 ซ่อนไฟล์มอดแล้ว {n} ไฟล์"), "info", Some(&id)); } } });
-                }
                 if l.trim().is_empty() || secret(&l) { continue; }
                 { let mut t = tail.lock().unwrap(); t.push_back(l.clone()); if t.len() > 80 { t.pop_front(); } }
                 nx.send("gameout", json!({ "id": id, "line": l }));
@@ -274,7 +255,7 @@ pub fn mods_local(nx: &Arc<Nx>, id: &str) -> R {
         return Ok(json!({ "info": info, "disabled": disabled, "running": running }));
     }
     let st = state::read(id);
-    let info: serde_json::Map<String, Value> = st.files.iter().filter(|(_, c)| c.v > 0).map(|(p, c)| (p.clone(), json!({ "ids": c.ids, "name": c.name.clone().unwrap_or_default() }))).collect();
+    let info: serde_json::Map<String, Value> = st.files.iter().filter(|(p, _)| sync::is_mod_jar(p)).map(|(p, c)| (p.clone(), json!({ "ids": c.ids, "name": c.name.clone().unwrap_or_default() }))).collect();
     Ok(json!({ "info": info, "disabled": settings::disabled_mods(&settings::get(), id), "running": running }))
 }
 fn set_disabled(id: &str, rel: &str, off: bool) -> Result<(), String> {
@@ -378,17 +359,20 @@ pub async fn repair(nx: &Arc<Nx>, id: String) -> R {
         let files: Vec<RemoteFile> = serde_json::from_value(man["files"].clone()).map_err(|e| e.to_string())?;
         let gd = paths::instance_dir(&id);
         vault::wipe(&gd);
-        let mods: Vec<&RemoteFile> = files.iter().filter(|f| sync::is_vaulted(&f.path)).collect();
+        let off = settings::disabled_mods(&settings::get(), &id);
+        let mods: Vec<&RemoteFile> = files.iter().filter(|f| sync::is_mod_jar(&f.path) && !off.contains(&f.path)).collect();
         let mut bad = 0;
         for (i, f) in mods.iter().enumerate() {
             ctx.progress("repair", format!("กำลังตรวจมอด {}/{}", i + 1, mods.len()), Some((i + 1) as f64 / mods.len() as f64 * 0.5));
-            let ok = vault::has(&id, &f.path, f.size) && vault::sha1_of(&id, &f.path).ok().as_deref() == Some(f.sha1.as_str());
+            let p = paths::inside(&gd, &f.path).map_err(ce)?;
+            // ยังไม่ได้ย้ายจากที่เก็บเก่า → ให้ขั้นซิงก์ถอด+ตรวจให้
+            let ok = vault::has(&id, &f.path, f.size) || std::fs::read(&p).map(|b| nexia_core::crypto::sha1_hex(&b) == f.sha1).unwrap_or(false);
             if !ok { bad += 1; lg(format!("✗ มอดเสีย/หาย: {}", f.path.rsplit('/').next().unwrap_or("")), "warn"); let _ = sync::remove_local(&id, &f.path); }
         }
-        let skip: HashSet<String> = files.iter().filter(|f| !sync::is_vaulted(&f.path)).map(|f| f.path.clone()).collect();
+        let skip: HashSet<String> = files.iter().filter(|f| !sync::is_mod_jar(&f.path)).map(|f| f.path.clone()).collect();
         let half = Arc::new(HalfReporter(rep.clone()));
         let ctx2 = Ctx { rep: half, cancel: ctx.cancel.clone() };
-        let n = sync::sync_files(&ctx2, &Account { name: s.name.clone(), uuid: s.uuid.clone() }, token_fn(), &id, &files, SyncOpts { skip, game_running: false, version: None }).await.map_err(ce)?;
+        let n = sync::sync_files(&ctx2, &Account { name: s.name.clone(), uuid: s.uuid.clone() }, token_fn(), &id, &files, SyncOpts { skip, disabled: off, game_running: false, version: None }).await.map_err(ce)?;
         let (list, _) = extras::state(&gd, &files.iter().map(|f| f.path.clone()).collect::<Vec<_>>());
         let lost: Vec<String> = list.iter().filter(|x| x.missing == Some(true)).map(|x| x.title.clone()).collect();
         lg(if bad > 0 { format!("ซ่อมแล้ว: โหลดมอดใหม่ {n} ไฟล์") } else { format!("มอดครบทั้ง {} ตัว ไม่มีไฟล์เสีย", mods.len()) }, "ok");
